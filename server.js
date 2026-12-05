@@ -134,14 +134,14 @@ const server=http.createServer(async(req,res)=>{
     }
     if(p==='/api/team/data'&&req.method==='GET'){
       const a=actor();if(a.role==='owner')throw Object.assign(new Error('This is a staff-only page'),{code:403});
-      const orders=db.orders.filter(o=>o.rid===a.r.id).reverse().slice(0,150).map(o=>({id:o.id,customer:a.role==='reception'?o.customer:'',phone:a.role==='reception'?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,created:o.created}));
+      const orders=db.orders.filter(o=>o.rid===a.r.id).reverse().slice(0,150).map(o=>({id:o.id,customer:a.role==='reception'?o.customer:'',phone:a.role==='reception'?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,preparedBy:o.preparedBy||'',preparedAt:o.preparedAt||null,created:o.created}));
       return out(res,200,{orders});
     }
     if(p==='/api/team/order'&&req.method==='POST'){
       const a=actor();if(a.role!=='chef')throw Object.assign(new Error('Only chefs can update kitchen order status'),{code:403});
       const o=db.orders.find(x=>x.id===b.id&&x.rid===a.r.id);if(!o)throw Object.assign(new Error('Order not found'),{code:404});
       if(!['new','preparing','done'].includes(b.status))throw new Error('Invalid order status');
-      o.status=b.status;o.updated=Date.now();o.updatedBy=a.staff.name;save();return out(res,200,{ok:true});
+      o.status=b.status;o.updated=Date.now();o.updatedBy=a.staff.name;if(b.status==='done'){o.preparedBy=a.staff.name;o.preparedById=a.staff.id;o.preparedAt=Date.now();}save();return out(res,200,{ok:true});
     }
     if(p==='/api/me/staff'&&req.method==='GET'){
       const r=ownerOnly();
