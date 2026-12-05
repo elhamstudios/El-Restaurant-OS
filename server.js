@@ -3,7 +3,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),crypto=require(
 const PORT=process.env.PORT||3000,KEY=process.env.GROQ_API_KEY,MODEL=process.env.GROQ_MODEL||'llama-3.3-70b-versatile';
 const DIR=process.env.DATA_DIR||path.join(__dirname,'data');
 const F=path.join(DIR,'db.json');
-let db={restaurants:{},customers:[],orders:[],reviews:[],deviceAccounts:{},secret:crypto.randomBytes(32).toString('hex')};
+let db={restaurants:{},customers:[],orders:[],reviews:[],deviceAccounts:{},staff:[],staffInvites:[],secret:crypto.randomBytes(32).toString('hex')};
 let SECRET=process.env.SECRET||'';
 // Storage: Supabase (free, persistent) when SUPABASE_URL + SUPABASE_KEY are set, otherwise a local file.
 const SBU=(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_KEY,SB=SBU&&SBK;
@@ -14,6 +14,7 @@ const save=()=>{if(SB)return void flush();fs.mkdirSync(DIR,{recursive:true});fs.
 async function init(){
   if(SB){const r=await fetch(SBU+'/rest/v1/store?id=eq.1&select=data',{headers:SH});if(!r.ok)throw new Error('Supabase load failed '+r.status+' '+await r.text());const j=await r.json();if(j[0]&&j[0].data)db={...db,...j[0].data}}
   else try{db={...db,...JSON.parse(fs.readFileSync(F,'utf8'))}}catch{}
+  db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];
   SECRET=SECRET||db.secret;save();
 }
 const id=()=>crypto.randomBytes(6).toString('hex');
@@ -79,6 +80,8 @@ const server=http.createServer(async(req,res)=>{
     if(!p.startsWith('/api/')){if(!INDEX){res.writeHead(500,{'Content-Type':'text/plain'});return res.end('index.html not found on the server. In GitHub it must be at public/index.html')}const html=fs.readFileSync(INDEX);res.writeHead(200,{'Content-Type':'text/html'});return res.end(html)}
     const b=req.method==='GET'?{}:await body(req);
     const auth=()=>{const o=verify((req.headers.authorization||'').slice(7));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});return r};
+    const actor=()=>{const o=verify((req.headers.authorization||'').slice(7));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});return{r,staff:null,role:'owner'}};
+    const ownerOnly=()=>{const a=actor();if(a.role!=='owner')throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
     let m;
     if(p==='/api/signup'&&req.method==='POST'){
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
@@ -101,6 +104,117 @@ const server=http.createServer(async(req,res)=>{
       save();
       await discordAlert('🔐 **Restaurant login**\nRestaurant: '+r.name+'\nDevice: '+info.device+'\nBrowser: '+info.browser+'\nRepeated device across accounts: '+(dev.repeat?'⚠️ YES':'No')+'\nAccounts seen on this browser: '+dev.count+'\nTime: '+new Date().toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}));
       return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
+    }
+    if(p==='/api/staff/invite'&&req.method==='GET'){
+      const token=str(u.searchParams.get('token'),120),hash=crypto.createHash('sha256').update(token).digest('hex');
+      const inv=db.staffInvites.find(x=>x.tokenHash===hash&&x.usedAt===null&&x.expires>Date.now());
+      const r=inv&&db.restaurants[inv.rid];if(!inv||!r)throw Object.assign(new Error('This invitation is invalid, expired or already used'),{code:410});
+      return out(res,200,{name:inv.name,email:inv.email,role:inv.role,restaurant:r.name,owner:r.name,expires:inv.expires});
+    }
+    if(p==='/api/staff/accept'&&req.method==='POST'){
+      if(limited(ip,8))throw Object.assign(new Error('Too many attempts'),{code:429});
+      const token=str(b.token,120),pw=String(b.password||''),hash=crypto.createHash('sha256').update(token).digest('hex');
+      const inv=db.staffInvites.find(x=>x.tokenHash===hash&&x.usedAt===null&&x.expires>Date.now());
+      const r=inv&&db.restaurants[inv.rid];if(!inv||!r)throw Object.assign(new Error('This invitation is invalid, expired or already used'),{code:410});
+      if(pw.length<8)throw new Error('Password must be at least 8 characters');
+      if(db.staff.some(s=>s.email===inv.email&&s.active!==false))throw new Error('An active staff account already uses this email');
+      const s={id:id(),rid:r.id,name:inv.name,email:inv.email,role:inv.role,pw:hashPw(pw),active:true,created:Date.now()};
+      db.staff.push(s);inv.usedAt=Date.now();save();
+      return out(res,200,{token:sign({staff:true,id:s.id,rid:r.id,exp:Date.now()+30*864e5})});
+    }
+    if(p==='/api/team/login'&&req.method==='POST'){
+      if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
+      const email=str(b.email,100).toLowerCase(),s=db.staff.find(x=>x.email===email&&x.active!==false);
+      if(!s||!checkPw(String(b.password||''),s.pw))throw new Error('Wrong email or password');
+      return out(res,200,{token:sign({staff:true,id:s.id,rid:s.rid,exp:Date.now()+30*864e5})});
+    }
+    if(p==='/api/team/me'&&req.method==='GET'){
+      const a=actor();if(a.role==='owner')throw Object.assign(new Error('This is a staff-only page'),{code:403});
+      return out(res,200,{staff:{id:a.staff.id,name:a.staff.name,email:a.staff.email,role:a.role},restaurant:{name:a.r.name,logo:a.r.logo,currency:a.r.currency||'return out(res,200,{r:{...pub(r),email:r.email}})}
+    if(p==='/api/me'&&req.method==='PUT'){const r=auth();
+      for(const k of['name','tagline','phone','address','offer','reviewUrl'])if(k in b)r[k]=str(b[k],k==='reviewUrl'?300:120);
+      if(!r.name)throw new Error('Name required');
+      for(const k of['accent','accent2','bg'])if(typeof b[k]==='string'&&/^#[0-9a-fA-F]{6}$/.test(b[k]))r[k]=b[k];
+      if('hours' in b)r.hours=str(b.hours,200);
+      if('currency' in b)r.currency=str(b.currency,4)||'$';
+      if('validDays' in b)r.validDays=Math.min(90,Math.max(1,parseInt(b.validDays)||14));
+      if('ordersOpen' in b)r.ordersOpen=!!b.ordersOpen;
+      if('logo' in b)r.logo=String(b.logo||'').startsWith('data:image/')&&b.logo.length<900000?b.logo:'';
+      if('menu' in b)r.menu=cleanMenu(b.menu);
+      save();return out(res,200,{r:{...pub(r),email:r.email}});}
+    if(p==='/api/me/email'&&req.method==='POST'){const r=auth();if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
+      if(!checkPw(String(b.password||''),r.pw))throw new Error('Current password is wrong');const e=str(b.email).toLowerCase();
+      if(!/^\S+@\S+\.\S+$/.test(e))throw new Error('Enter a valid email');if(Object.values(db.restaurants).some(x=>x.email===e&&x.id!==r.id))throw new Error('Email already in use');
+      r.email=e;save();return out(res,200,{ok:true})}
+    if(p==='/api/me/password'&&req.method==='POST'){const r=auth();if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
+      if(!checkPw(String(b.current||''),r.pw))throw new Error('Current password is wrong');if(String(b.next||'').length<6)throw new Error('New password must be 6+ characters');
+      r.pw=hashPw(String(b.next));save();return out(res,200,{ok:true})}
+    if(p==='/api/me/delete'&&req.method==='POST'){const r=auth();if(!checkPw(String(b.password||''),r.pw))throw new Error('Password is wrong');
+      delete db.restaurants[r.id];for(const k of['customers','orders','reviews'])db[k]=db[k].filter(x=>x.rid!==r.id);save();return out(res,200,{ok:true})}
+    if(p==='/api/me/data'){const r=auth();return out(res,200,{customers:db.customers.filter(c=>c.rid===r.id).reverse(),orders:db.orders.filter(o=>o.rid===r.id).reverse().slice(0,200),reviews:db.reviews.filter(x=>x.rid===r.id).reverse()})}
+    if(p==='/api/me/redeem'&&req.method==='POST'){const r=auth();const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
+      if(!c)throw new Error('Code not found');if(c.redeemed)throw new Error('Already redeemed');if(c.expires<Date.now())throw new Error('Code expired');
+      c.redeemed=true;save();return out(res,200,{ok:true,name:c.name,offer:r.offer})}
+    if(p==='/api/me/order'&&req.method==='POST'){const r=auth();const o=db.orders.find(o=>o.id===b.id&&o.rid===r.id);if(!o)throw new Error('Not found');o.status=['new','preparing','done'].includes(b.status)?b.status:o.status;save();return out(res,200,{ok:true})}
+    if((m=p.match(/^\/api\/r\/([\w-]+)(?:\/(\w+))?$/))){
+      const r=Object.values(db.restaurants).find(r=>r.slug===m[1]);if(!r)throw Object.assign(new Error('Restaurant not found'),{code:404});
+      const act=m[2];
+      if(!act&&req.method==='GET')return out(res,200,pub(r));
+      if(act==='claim'){
+        if(limited(ip,15))throw Object.assign(new Error('Too many attempts'),{code:429});
+        const name=str(b.name,60),phone=str(b.phone,25).replace(/[^\d+]/g,''),email=str(b.email,100);
+        if(!name||phone.replace(/\D/g,'').length<7)throw new Error('Enter your name and a valid phone number');
+        let c=db.customers.find(c=>c.rid===r.id&&c.phone===phone);
+        if(!c){let code;do code=(name[0]+(name.split(' ')[1]||name)[0]).toUpperCase().replace(/[^A-Z]/g,'X')+'-'+crypto.randomBytes(3).toString('hex').slice(0,4).toUpperCase();while(db.customers.some(x=>x.code===code));
+          c={id:id(),rid:r.id,name,phone,email,birthday:str(b.birthday,20),code,points:0,redeemed:false,created:Date.now(),expires:Date.now()+(r.validDays||14)*864e5};db.customers.push(c);save()}
+        return out(res,200,{code:c.code,name:c.name,expires:c.expires,redeemed:c.redeemed,points:c.points});
+      }
+      if(act==='chat'){if(limited(ip,30))throw Object.assign(new Error('Slow down a little'),{code:429});return out(res,200,await chat(r,b.messages))}
+      if(act==='order'){
+        if(r.ordersOpen===false)throw new Error('Sorry, we are not taking orders right now');
+        const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
+        const items=(Array.isArray(b.items)?b.items:[]).map(i=>{const mi=r.menu.find(x=>x.name===i.name);return mi&&{name:mi.name,price:mi.price,qty:Math.min(20,Math.max(1,parseInt(i.qty)||1))}}).filter(Boolean);
+        if(!items.length)throw new Error('Cart is empty');
+        const o={id:id(),rid:r.id,customer:c?c.name:'Guest',phone:c?c.phone:'',code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,total:+items.reduce((s,i)=>s+i.price*i.qty,0).toFixed(2),status:'new',created:Date.now()};
+        db.orders.push(o);if(c)c.points+=50;save();return out(res,200,{ok:true,total:o.total,points:c?c.points:0});
+      }
+      if(act==='review'){const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
+        db.reviews.push({id:id(),rid:r.id,customer:c?c.name:'Guest',rating:Math.min(5,Math.max(1,parseInt(b.rating)||5)),text:str(b.text,500),created:Date.now()});save();return out(res,200,{ok:true})}
+    }
+    out(res,404,{error:'Not found'});
+  }catch(e){out(res,e.code>=400?e.code:400,{error:e.message})}
+});
+init().then(()=>server.listen(PORT,()=>console.log('EL Restaurant OS on :'+PORT+(SB?' [Supabase storage]':' [local file storage]')+(KEY?'':'  (set GROQ_API_KEY to enable AI chat)')))).catch(e=>{console.error(e.message);process.exit(1)});
+}});
+    }
+    if(p==='/api/team/data'&&req.method==='GET'){
+      const a=actor();if(a.role==='owner')throw Object.assign(new Error('This is a staff-only page'),{code:403});
+      return out(res,200,{orders:db.orders.filter(o=>o.rid===a.r.id).reverse().slice(0,150)});
+    }
+    if(p==='/api/team/order'&&req.method==='POST'){
+      const a=actor();if(a.role!=='chef')throw Object.assign(new Error('Only chefs can update kitchen order status'),{code:403});
+      const o=db.orders.find(x=>x.id===b.id&&x.rid===a.r.id);if(!o)throw Object.assign(new Error('Order not found'),{code:404});
+      if(!['new','preparing','done'].includes(b.status))throw new Error('Invalid order status');
+      o.status=b.status;o.updated=Date.now();o.updatedBy=a.staff.name;save();return out(res,200,{ok:true});
+    }
+    if(p==='/api/me/staff'&&req.method==='GET'){
+      const r=ownerOnly();
+      return out(res,200,{staff:db.staff.filter(s=>s.rid===r.id).map(s=>({id:s.id,name:s.name,email:s.email,role:s.role,active:s.active!==false,created:s.created})),invites:db.staffInvites.filter(i=>i.rid===r.id&&i.usedAt===null&&i.expires>Date.now()).map(i=>({id:i.id,name:i.name,email:i.email,role:i.role,expires:i.expires}))});
+    }
+    if(p==='/api/me/staff/invite'&&req.method==='POST'){
+      const r=ownerOnly();if(limited(ip,20))throw Object.assign(new Error('Too many attempts'),{code:429});
+      const name=str(b.name,60),email=str(b.email,100).toLowerCase(),role=str(b.role,20);
+      if(!name||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!['chef','reception'].includes(role))throw new Error('Enter a name, valid email and choose Chef or Reception');
+      if(db.staff.some(s=>s.email===email&&s.active!==false))throw new Error('This email already has an active staff account');
+      db.staffInvites=db.staffInvites.filter(i=>!(i.rid===r.id&&i.email===email&&i.usedAt===null));
+      const token=crypto.randomBytes(32).toString('hex'),invite={id:id(),rid:r.id,name,email,role,tokenHash:crypto.createHash('sha256').update(token).digest('hex'),created:Date.now(),expires:Date.now()+72*3600e3,usedAt:null};
+      db.staffInvites.push(invite);save();
+      const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\\/$/,'');
+      return out(res,200,{ok:true,link:base+'/join?token='+token,expires:invite.expires});
+    }
+    if(p==='/api/me/staff/remove'&&req.method==='POST'){
+      const r=ownerOnly(),s=db.staff.find(x=>x.id===str(b.id,40)&&x.rid===r.id);if(!s)throw Object.assign(new Error('Staff member not found'),{code:404});
+      s.active=false;s.revokedAt=Date.now();save();return out(res,200,{ok:true});
     }
     if(p==='/api/me'&&req.method==='GET'){const r=auth();return out(res,200,{r:{...pub(r),email:r.email}})}
     if(p==='/api/me'&&req.method==='PUT'){const r=auth();
