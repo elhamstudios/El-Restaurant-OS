@@ -3,7 +3,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),crypto=require(
 const PORT=process.env.PORT||3000,KEY=process.env.GROQ_API_KEY,MODEL=process.env.GROQ_MODEL||'llama-3.3-70b-versatile';
 const DIR=process.env.DATA_DIR||path.join(__dirname,'data');
 const F=path.join(DIR,'db.json');
-let db={restaurants:{},customers:[],orders:[],reviews:[],secret:crypto.randomBytes(32).toString('hex')};
+let db={restaurants:{},customers:[],orders:[],reviews:[],deviceAccounts:{},secret:crypto.randomBytes(32).toString('hex')};
 let SECRET=process.env.SECRET||'';
 // Storage: Supabase (free, persistent) when SUPABASE_URL + SUPABASE_KEY are set, otherwise a local file.
 const SBU=(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_KEY,SB=SBU&&SBK;
@@ -27,6 +27,30 @@ const pub=r=>({slug:r.slug,name:r.name,tagline:r.tagline,phone:r.phone,address:r
 const hits={};const limited=(ip,n)=>{const k=ip+n,t=Date.now();hits[k]=(hits[k]||[]).filter(x=>t-x<60000);hits[k].push(t);return hits[k].length>n};
 const body=req=>new Promise((res,rej)=>{let d='';req.on('data',c=>{d+=c;if(d.length>15e6){rej(new Error('Too large'));req.destroy()}});req.on('end',()=>{try{res(d?JSON.parse(d):{})}catch{rej(new Error('Bad JSON'))}})});
 const out=(res,c,o)=>{if(res.headersSent)return res.end();res.writeHead(c,{'Content-Type':'application/json'});res.end(JSON.stringify(o))};
+function deviceDetails(req){
+  const ua=String(req.headers['user-agent']||'');
+  const device=/iPhone|iPad|iPod/i.test(ua)?'iPhone/iPad':/Android/i.test(ua)?'Android':/Windows/i.test(ua)?'Windows':/Macintosh|Mac OS/i.test(ua)?'Mac':/Linux/i.test(ua)?'Linux':'Unknown';
+  const browser=/Edg\//i.test(ua)?'Edge':/OPR\//i.test(ua)?'Opera':/Chrome\//i.test(ua)?'Chrome':/Firefox\//i.test(ua)?'Firefox':/Safari\//i.test(ua)?'Safari':'Unknown';
+  return {device,browser};
+}
+function recordDevice(r,raw){
+  if(!raw||typeof raw!=='string'||raw.length>120)return {repeat:false,count:0};
+  const hash=crypto.createHash('sha256').update(raw).digest('hex');
+  const accounts=db.deviceAccounts||(db.deviceAccounts={});
+  const known=accounts[hash]||(accounts[hash]=[]);
+  const repeat=known.some(x=>x!==r.id);
+  if(!known.includes(r.id))known.push(r.id);
+  r.deviceHash=hash;
+  return {repeat,count:known.length};
+}
+async function discordAlert(content){
+  const url=process.env.DISCORD_WEBHOOK_URL;
+  if(!url)return;
+  try{
+    const rr=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:content.slice(0,1900)})});
+    if(!rr.ok)console.error('Discord alert failed:',rr.status);
+  }catch(e){console.error('Discord alert error:',e.message)}
+}
 const cleanMenu=m=>(Array.isArray(m)?m:[]).slice(0,300).map(i=>({name:str(i.name,80),price:Math.max(0,Number(i.price)||0),category:str(i.category,40)||'Menu',desc:str(i.desc,200),allergens:str(i.allergens,120),img:typeof i.img==='string'&&i.img.startsWith('data:image/')&&i.img.length<150000?i.img:''})).filter(i=>i.name);
 
 async function chat(r,messages){
@@ -63,12 +87,19 @@ const server=http.createServer(async(req,res)=>{
       if(Object.values(db.restaurants).some(r=>r.email===email))throw new Error('Email already registered');
       let slug=slugify(name);while(Object.values(db.restaurants).some(r=>r.slug===slug))slug+='-'+id().slice(0,3);
       const r={id:id(),slug,email,pw:hashPw(pw),name,tagline:'',phone:'',address:'',logo:'',offer:'Free Appetizer',reviewUrl:'',menu:[],created:Date.now()};
-      db.restaurants[r.id]=r;save();return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
+      db.restaurants[r.id]=r;
+      const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
+      save();
+      await discordAlert('🆕 **New restaurant registered**\nRestaurant: '+r.name+'\nDevice: '+info.device+'\nBrowser: '+info.browser+'\nRepeated device across accounts: '+(dev.repeat?'⚠️ YES':'No')+'\nAccounts seen on this browser: '+dev.count);
+      return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
     }
     if(p==='/api/login'&&req.method==='POST'){
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
       const r=Object.values(db.restaurants).find(r=>r.email===str(b.email).toLowerCase());
       if(!r||!checkPw(String(b.password||''),r.pw))throw new Error('Wrong email or password');
+      const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
+      save();
+      await discordAlert('🔐 **Restaurant login**\nRestaurant: '+r.name+'\nDevice: '+info.device+'\nBrowser: '+info.browser+'\nRepeated device across accounts: '+(dev.repeat?'⚠️ YES':'No')+'\nAccounts seen on this browser: '+dev.count+'\nTime: '+new Date().toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}));
       return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
     }
     if(p==='/api/me'&&req.method==='GET'){const r=auth();return out(res,200,{r:{...pub(r),email:r.email}})}
