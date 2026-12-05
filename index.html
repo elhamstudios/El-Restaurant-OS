@@ -45,8 +45,8 @@ const V=id=>document.getElementById(id).value;
 function deviceId(){let d=localStorage.getItem('el_device_id');if(!d){d=crypto.randomUUID?crypto.randomUUID():('el-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));localStorage.setItem('el_device_id',d)}return d;}
 
 /* ---------- OWNER ---------- */
-let R=null,D={customers:[],orders:[],reviews:[]},tab='details',poll;
-async function owner(){if(!T)return auth();try{R=(await api('/me')).r}catch{T='';localStorage.removeItem('el_tok');return auth()}document.body.className='';applyTheme(R);setBg(R.logo);dash();clearInterval(poll);poll=setInterval(()=>{if(tab==='orders'||tab==='customers')load(true)},10000)}
+let R=null,D={customers:[],orders:[],reviews:[]},tab='dashboard',poll;
+async function owner(){if(!T)return auth();try{R=(await api('/me')).r}catch{T='';localStorage.removeItem('el_tok');return auth()}document.body.className='';applyTheme(R);setBg(R.logo);dash();clearInterval(poll);poll=setInterval(()=>{if(['dashboard','orders','customers'].includes(tab))load(true)},10000)}
 const mix=(a,b,p)=>{const x=parseInt(a.slice(1),16),y=parseInt(b.slice(1),16),c=s=>Math.round((x>>s&255)*(1-p)+(y>>s&255)*p);return'#'+[16,8,0].map(s=>c(s).toString(16).padStart(2,'0')).join('')};
 const lum=h=>{const n=parseInt(h.slice(1),16),f=v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)};return .2126*f(n>>16)+.7152*f(n>>8&255)+.0722*f(n&255)};
 function applyTheme(t){t=t||{};const bg=t.bg||'#140b08',p=t.accent||'#f5b25a',p2=t.accent2||'#e0452f',L=lum(bg)>.45,st=document.body.style,W='#ffffff',K='#000000';
@@ -65,10 +65,28 @@ app.innerHTML=`<div class="hero" style="padding-top:8px"><img class="logoimg" sr
 <p class="c m" style="margin-bottom:0">${s?'Have an account?':'New restaurant?'} <a href="#" style="color:var(--p)" onclick="auth('${s?'login':'signup'}');return false">${s?'Sign in':'Sign up'}</a></p></div>`}
 async function load(quiet){try{D=await api('/me/data');if(quiet)render()}catch(e){if(!quiet)toast(e.message)}}
 async function dash(){await load();render()}
-function render(){const tabs=[['details','Details'],['menu','Menu'],['orders','Orders'],['customers','Customers'],['share','QR & Link'],['settings','Settings']];
+function render(){const tabs=[['dashboard','Overview'],['details','Details'],['menu','Menu'],['orders','Orders'],['customers','Customers'],['share','QR & Link'],['settings','Settings']];
 app.innerHTML=`<div class="hd" style="justify-content:space-between"><div class="hd">${R.logo?`<img class="logo" src="${R.logo}">`:''}<div><h2>${esc(R.name)}</h2><div class="m">${esc(R.email)}</div></div></div><button class="g s" onclick="localStorage.removeItem('el_tok');T='';location.href='/owner'">Sign out</button></div>
 <div class="tabs">${tabs.map(([k,v])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';render()">${v}${k==='orders'?` (${D.orders.filter(o=>o.status!=='done').length})`:''}</button>`).join('')}</div><div id="pane"></div>`;
-$('#pane').innerHTML=({details:pDetails,menu:pMenu,orders:pOrders,customers:pCust,share:pShare,settings:pSettings})[tab]()}
+$('#pane').innerHTML=({dashboard:pDashboard,details:pDetails,menu:pMenu,orders:pOrders,customers:pCust,share:pShare,settings:pSettings})[tab]()}
+function pDashboard(){
+const orders=D.orders||[],now=new Date(),todayStart=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime(),weekStart=todayStart-6*864e5;
+const today=orders.filter(o=>o.created>=todayStart),pending=orders.filter(o=>o.status==='new'||o.status==='preparing');
+const revenue=today.reduce((s,o)=>s+(Number(o.total)||0),0),avg=today.length?revenue/today.length:0;
+const days=Array.from({length:7},(_,i)=>{const d=new Date(weekStart+i*864e5),key=d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate(),items=orders.filter(o=>{const x=new Date(o.created);return x.getFullYear()+'-'+x.getMonth()+'-'+x.getDate()===key});return{label:d.toLocaleDateString('en-ZA',{weekday:'short'}),revenue:items.reduce((s,o)=>s+(Number(o.total)||0),0),count:items.length}});
+const peak=Math.max(1,...days.map(d=>d.revenue));
+const popular={};orders.forEach(o=>(o.items||[]).forEach(i=>{popular[i.name]=(popular[i.name]||0)+(Number(i.qty)||0)}));
+const top=Object.entries(popular).sort((a,b)=>b[1]-a[1]).slice(0,5);
+const stat=(label,value,sub)=>'<div class="card" style="margin:0;min-width:0"><div class="m">'+label+'</div><div style="font-size:clamp(22px,5vw,30px);font-weight:800;margin:8px 0;overflow-wrap:anywhere">'+value+'</div><div class="m">'+sub+'</div></div>';
+return '<div class="card"><div class="hd" style="justify-content:space-between"><div><h3 style="margin:0">Today at a glance</h3><div class="m">'+now.toLocaleDateString('en-ZA',{weekday:'long',day:'numeric',month:'long'})+'</div></div><button class="g s" onclick="load(true)">Refresh</button></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:14px">'+
+stat("Order revenue",money(revenue),today.length+" orders placed today")+
+stat("Orders today",today.length,"All order statuses")+
+stat("Needs attention",pending.length,"New or preparing")+
+stat("Average order",money(avg),"Average value today")+'</div><div class="m" style="margin-top:12px">Revenue is calculated from orders placed; it is not confirmation that payment was received.</div></div>'+
+'<div class="card"><h3>7-day performance</h3><div class="m">Order revenue by day</div><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:end;height:150px;margin-top:18px">'+days.map(d=>'<div style="display:flex;flex-direction:column;align-items:center;justify-content:end;height:100%;gap:6px;min-width:0"><div class="m" style="font-size:10px;text-align:center">'+(d.revenue?money(d.revenue):'—')+'</div><div title="'+d.count+' orders" style="width:100%;max-width:34px;height:'+Math.max(5,d.revenue/peak*88)+'px;background:var(--p);border-radius:7px 7px 2px 2px"></div><div class="m" style="font-size:11px">'+d.label+'</div></div>').join('')+'</div></div>'+
+'<div class="card"><h3>Popular menu items</h3>'+(top.length?top.map(([name,qty],i)=>'<div class="item" style="justify-content:space-between"><div><b>'+(i+1)+'. '+esc(name)+'</b></div><span class="pill">'+qty+' sold</span></div>').join(''):'<p class="m">Your popular dishes will appear here once orders come in.</p>')+'</div>'+
+'<div class="card"><div class="hd" style="justify-content:space-between"><h3 style="margin:0">Recent orders</h3><button class="g s" onclick="tab=\'orders\';render()">View all</button></div>'+(orders.length?orders.slice(0,5).map(o=>'<div class="item" style="justify-content:space-between"><div><b>'+esc(o.customer||'Guest')+'</b><div class="m">'+fmt(o.created)+' · '+esc(o.status)+'</div></div><b>'+money(o.total)+'</b></div>').join(''):'<p class="m">No orders yet. Share your restaurant link to start receiving orders.</p>')+'</div>';
+}
 const keep=()=>{R.name=V('d_n');R.tagline=V('d_t');R.phone=V('d_p');R.address=V('d_a');R.offer=V('d_o');R.reviewUrl=V('d_r')};
 function pDetails(){return`<div class="card"><label>Restaurant name</label><input id="d_n" value="${esc(R.name)}"><label>Tagline</label><input id="d_t" value="${esc(R.tagline)}">
 <label>WhatsApp / phone (with country code)</label><input id="d_p" value="${esc(R.phone)}"><label>Address</label><input id="d_a" value="${esc(R.address)}">
