@@ -34,8 +34,14 @@ function deviceDetails(req){
   const browser=/Edg\//i.test(ua)?'Edge':/OPR\//i.test(ua)?'Opera':/Chrome\//i.test(ua)?'Chrome':/Firefox\//i.test(ua)?'Firefox':/Safari\//i.test(ua)?'Safari':'Unknown';
   return {device,browser};
 }
+function deviceOwnerConflict(raw,rid){
+  if(!raw||typeof raw!=='string'||raw.length<16||raw.length>120)return true;
+  const hash=crypto.createHash('sha256').update(raw).digest('hex');
+  const known=(db.deviceAccounts||{})[hash]||[];
+  return known.some(x=>x!==rid);
+}
 function recordDevice(r,raw){
-  if(!raw||typeof raw!=='string'||raw.length>120)return {repeat:false,count:0};
+  if(!raw||typeof raw!=='string'||raw.length<16||raw.length>120)return {repeat:false,count:0};
   const hash=crypto.createHash('sha256').update(raw).digest('hex');
   const accounts=db.deviceAccounts||(db.deviceAccounts={});
   const known=accounts[hash]||(accounts[hash]=[]);
@@ -87,6 +93,8 @@ const server=http.createServer(async(req,res)=>{
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
       const email=str(b.email).toLowerCase(),name=str(b.name,60),pw=String(b.password||'');
       if(!/^\S+@\S+\.\S+$/.test(email)||!name||pw.length<6)throw new Error('Enter restaurant name, valid email and a password of 6+ characters');
+      if(!b.deviceId||String(b.deviceId).length<16||String(b.deviceId).length>120)throw new Error('This browser could not be verified. Please enable browser storage and try again.');
+      if(deviceOwnerConflict(b.deviceId,'new-owner'))throw new Error('This device has already been used for an owner account. Staff can still sign in using the staff sign-in page.');
       if(Object.values(db.restaurants).some(r=>r.email===email))throw new Error('Email already registered');
       let slug=slugify(name);while(Object.values(db.restaurants).some(r=>r.slug===slug))slug+='-'+id().slice(0,3);
       const r={id:id(),slug,email,pw:hashPw(pw),name,tagline:'',phone:'',address:'',logo:'',offer:'Free Appetizer',reviewUrl:'',menu:[],created:Date.now()};
@@ -100,6 +108,8 @@ const server=http.createServer(async(req,res)=>{
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
       const r=Object.values(db.restaurants).find(r=>r.email===str(b.email).toLowerCase());
       if(!r||!checkPw(String(b.password||''),r.pw))throw new Error('Wrong email or password');
+      if(!b.deviceId||String(b.deviceId).length<16||String(b.deviceId).length>120)throw new Error('This browser could not be verified. Please enable browser storage and try again.');
+      if(deviceOwnerConflict(b.deviceId,r.id))throw new Error('This device is already associated with another owner account. Staff can still sign in using the staff sign-in page.');
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
       save();
       await discordAlert('🔐 **Restaurant login**\nRestaurant: '+r.name+'\nDevice: '+info.device+'\nBrowser: '+info.browser+'\nRepeated device across accounts: '+(dev.repeat?'⚠️ YES':'No')+'\nAccounts seen on this browser: '+dev.count+'\nTime: '+new Date().toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}));
@@ -136,6 +146,12 @@ const server=http.createServer(async(req,res)=>{
       const a=actor();if(a.role==='owner')throw Object.assign(new Error('This is a staff-only page'),{code:403});
       const orders=db.orders.filter(o=>o.rid===a.r.id).reverse().slice(0,150).map(o=>({id:o.id,customer:a.role==='reception'?o.customer:'',phone:a.role==='reception'?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,preparedBy:o.preparedBy||'',preparedAt:o.preparedAt||null,created:o.created}));
       return out(res,200,{orders});
+    }
+    if(p==='/api/team/item'&&req.method==='POST'){
+      const a=actor();if(a.role!=='chef')throw Object.assign(new Error('Only chefs can mark dishes as prepared'),{code:403});
+      const o=db.orders.find(x=>x.id===b.id&&x.rid===a.r.id);if(!o)throw Object.assign(new Error('Order not found'),{code:404});
+      const index=Number(b.itemIndex);if(!Number.isInteger(index)||index<0||index>=o.items.length)throw new Error('Dish not found');
+      const item=o.items[index];item.preparedBy=a.staff.name;item.preparedById=a.staff.id;item.preparedAt=Date.now();save();return out(res,200,{ok:true});
     }
     if(p==='/api/team/order'&&req.method==='POST'){
       const a=actor();if(a.role!=='chef')throw Object.assign(new Error('Only chefs can update kitchen order status'),{code:403});
