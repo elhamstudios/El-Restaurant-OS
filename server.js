@@ -212,7 +212,7 @@ const server=http.createServer(async(req,res)=>{
         const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
         const items=(Array.isArray(b.items)?b.items:[]).map(i=>{const mi=r.menu.find(x=>x.name===i.name);return mi&&{name:mi.name,price:mi.price,qty:Math.min(20,Math.max(1,parseInt(i.qty)||1))}}).filter(Boolean);
         if(!items.length)throw new Error('Cart is empty');
-        const guestPhone=str(b.phone,25).replace(/[^\\d+]/g,'');if(guestPhone&&guestPhone.replace(/\\D/g,'').length<7)throw new Error('Enter a valid phone number for order updates');
+        const guestPhone=str(b.phone,25).replace(/[^\d+]/g,'');if(guestPhone&&guestPhone.replace(/\D/g,'').length<7)throw new Error('Enter a valid phone number for order updates');
         const o={id:id(),rid:r.id,customer:c?c.name:'Guest',phone:c?c.phone:guestPhone,code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,total:+items.reduce((s,i)=>s+i.price*i.qty,0).toFixed(2),status:'new',created:Date.now()};
         db.orders.push(o);if(c)c.points+=50;save();return out(res,200,{ok:true,total:o.total,points:c?c.points:0});
       }
