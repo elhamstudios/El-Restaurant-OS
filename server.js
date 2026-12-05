@@ -134,7 +134,8 @@ const server=http.createServer(async(req,res)=>{
     }
     if(p==='/api/team/data'&&req.method==='GET'){
       const a=actor();if(a.role==='owner')throw Object.assign(new Error('This is a staff-only page'),{code:403});
-      return out(res,200,{orders:db.orders.filter(o=>o.rid===a.r.id).reverse().slice(0,150)});
+      const orders=db.orders.filter(o=>o.rid===a.r.id).reverse().slice(0,150).map(o=>({id:o.id,customer:a.role==='reception'?o.customer:'',phone:a.role==='reception'?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,created:o.created}));
+      return out(res,200,{orders});
     }
     if(p==='/api/team/order'&&req.method==='POST'){
       const a=actor();if(a.role!=='chef')throw Object.assign(new Error('Only chefs can update kitchen order status'),{code:403});
@@ -156,6 +157,11 @@ const server=http.createServer(async(req,res)=>{
       db.staffInvites.push(invite);save();
       const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\/$/,'');
       return out(res,200,{ok:true,link:base+'/join?token='+token,expires:invite.expires});
+    }
+    if(p==='/api/me/staff/update'&&req.method==='POST'){
+      const r=ownerOnly(),s=db.staff.find(x=>x.id===str(b.id,40)&&x.rid===r.id);if(!s)throw Object.assign(new Error('Staff member not found'),{code:404});
+      const name=str(b.name,60),role=str(b.role,20);if(!name||!['chef','reception'].includes(role))throw new Error('Enter a name and choose Chef or Reception');
+      s.name=name;s.role=role;save();return out(res,200,{ok:true});
     }
     if(p==='/api/me/staff/remove'&&req.method==='POST'){
       const r=ownerOnly(),s=db.staff.find(x=>x.id===str(b.id,40)&&x.rid===r.id);if(!s)throw Object.assign(new Error('Staff member not found'),{code:404});
@@ -206,7 +212,8 @@ const server=http.createServer(async(req,res)=>{
         const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
         const items=(Array.isArray(b.items)?b.items:[]).map(i=>{const mi=r.menu.find(x=>x.name===i.name);return mi&&{name:mi.name,price:mi.price,qty:Math.min(20,Math.max(1,parseInt(i.qty)||1))}}).filter(Boolean);
         if(!items.length)throw new Error('Cart is empty');
-        const o={id:id(),rid:r.id,customer:c?c.name:'Guest',phone:c?c.phone:'',code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,total:+items.reduce((s,i)=>s+i.price*i.qty,0).toFixed(2),status:'new',created:Date.now()};
+        const guestPhone=str(b.phone,25).replace(/[^\\d+]/g,'');if(guestPhone&&guestPhone.replace(/\\D/g,'').length<7)throw new Error('Enter a valid phone number for order updates');
+        const o={id:id(),rid:r.id,customer:c?c.name:'Guest',phone:c?c.phone:guestPhone,code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,total:+items.reduce((s,i)=>s+i.price*i.qty,0).toFixed(2),status:'new',created:Date.now()};
         db.orders.push(o);if(c)c.points+=50;save();return out(res,200,{ok:true,total:o.total,points:c?c.points:0});
       }
       if(act==='review'){const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
