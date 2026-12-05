@@ -204,12 +204,12 @@ init().then(()=>server.listen(PORT,()=>console.log('EL Restaurant OS on :'+PORT+
     if(p==='/api/me/staff/invite'&&req.method==='POST'){
       const r=ownerOnly();if(limited(ip,20))throw Object.assign(new Error('Too many attempts'),{code:429});
       const name=str(b.name,60),email=str(b.email,100).toLowerCase(),role=str(b.role,20);
-      if(!name||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!['chef','reception'].includes(role))throw new Error('Enter a name, valid email and choose Chef or Reception');
+      if(!name||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['chef','reception'].includes(role))throw new Error('Enter a name, valid email and choose Chef or Reception');
       if(db.staff.some(s=>s.email===email&&s.active!==false))throw new Error('This email already has an active staff account');
       db.staffInvites=db.staffInvites.filter(i=>!(i.rid===r.id&&i.email===email&&i.usedAt===null));
       const token=crypto.randomBytes(32).toString('hex'),invite={id:id(),rid:r.id,name,email,role,tokenHash:crypto.createHash('sha256').update(token).digest('hex'),created:Date.now(),expires:Date.now()+72*3600e3,usedAt:null};
       db.staffInvites.push(invite);save();
-      const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\\/$/,'');
+      const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\/$/,'');
       return out(res,200,{ok:true,link:base+'/join?token='+token,expires:invite.expires});
     }
     if(p==='/api/me/staff/remove'&&req.method==='POST'){
