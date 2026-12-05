@@ -1,0 +1,121 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>EL Restaurant OS</title>
+<style>
+:root{--bg:#0a0714;--card:#15101f;--line:#2e2547;--p:#a78bfa;--p2:#7c5cff;--t:#f4f1ff;--m:#9a93b5;--ok:#4ade80;--bad:#f87171}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% -10%,#2a1a5e,var(--bg) 55%) fixed;color:var(--t);font:15px/1.45 system-ui,-apple-system,sans-serif;min-height:100vh}
+#app{max-width:880px;margin:auto;padding:16px 16px 110px}.cust #app{max-width:480px}
+h1,h2,h3{margin:.2em 0}.m{color:var(--m);font-size:13px}.c{text-align:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+input,textarea,select{width:100%;background:#0d0918;border:1px solid var(--line);color:var(--t);border-radius:10px;padding:11px;font:inherit;margin:4px 0 10px}
+input:focus,textarea:focus{outline:2px solid var(--p2);border-color:transparent}label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--p)}
+button,.btn{background:linear-gradient(135deg,var(--p),var(--p2));color:#fff;border:0;border-radius:12px;padding:11px 16px;font:600 14px inherit;cursor:pointer;text-decoration:none;display:inline-block}
+button.g{background:#241b3a;border:1px solid var(--line)}button.w{width:100%;padding:14px}button.s{padding:6px 10px;font-size:12px;border-radius:8px}
+.tabs{display:flex;gap:6px;overflow:auto;margin:12px 0}.tabs button{background:#1a1329;border:1px solid var(--line);white-space:nowrap}.tabs .on{background:linear-gradient(135deg,var(--p),var(--p2))}
+.row{display:grid;grid-template-columns:2fr 1fr 1.2fr 3fr 2fr auto;gap:6px;align-items:center}.row input{margin:0}
+@media(max-width:700px){.row{grid-template-columns:1fr 1fr}.row .x{grid-column:span 2}}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--m);font-weight:500}
+.pill{border-radius:99px;padding:2px 9px;font-size:11px;background:#241b3a;border:1px solid var(--line)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.bub{padding:10px 13px;border-radius:14px;margin:8px 0;max-width:88%;white-space:pre-wrap}.u{background:#fff;color:#111;margin-left:auto;border-bottom-right-radius:4px}.a{background:#1d1530;border:1px solid var(--line);border-bottom-left-radius:4px}
+.item{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}
+.add{width:30px;height:30px;border-radius:50%;padding:0;flex:none}.cat{font-size:11px;letter-spacing:.15em;color:var(--p);margin:14px 0 2px}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%)}.bar>div{max-width:480px;margin:auto}
+.ask{display:flex;gap:8px;background:#120d1f;border:1px solid var(--p2);border-radius:99px;padding:5px 5px 5px 14px}.ask input{margin:0;border:0;background:none;padding:6px 0}.ask button{border-radius:50%;width:38px;height:38px;padding:0}
+.cart{display:flex;justify-content:space-between;align-items:center;background:#fff;color:#111;border-radius:14px;padding:8px 8px 8px 14px;margin-bottom:8px;font-weight:600}
+.code{font:700 30px ui-monospace,monospace;letter-spacing:.12em;color:var(--p);text-align:center;border:1px dashed var(--p2);border-radius:14px;padding:14px;margin:12px 0}
+.stars{font-size:38px;text-align:center;cursor:pointer;color:#3a2f55;letter-spacing:6px}.stars .on{color:var(--p)}
+.logo{width:56px;height:56px;border-radius:14px;object-fit:cover;background:#241b3a}.hd{display:flex;gap:12px;align-items:center}
+.modal{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}.modal .card{max-width:400px;width:100%;margin:0}
+#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#fff;color:#111;padding:10px 16px;border-radius:12px;z-index:99;display:none;font-weight:600;max-width:90%}
+#bgl{position:fixed;inset:-60px;z-index:-1;background-size:cover;background-position:center;filter:blur(40px) saturate(1.3);opacity:.3;pointer-events:none}
+body.land{--bg:#140b08;--card:#1e130e;--line:#3b2619;--p:#f5b25a;--p2:#e0452f;--m:#b9a28f;background:radial-gradient(circle at 50% -10%,#5c2412,var(--bg) 62%) fixed}
+body.land button,body.land .btn{background:linear-gradient(135deg,#f5b25a,#e0452f)}
+.serif{font-family:Georgia,'Times New Roman',serif}.hero{text-align:center;padding:34px 0 6px}.hero .em{font-size:48px}.hero h1{font-size:clamp(34px,9vw,58px);line-height:1.05}
+.rule{display:flex;align-items:center;gap:10px;color:var(--p);letter-spacing:.3em;font-size:11px;justify-content:center;margin:8px 0}.rule:before,.rule:after{content:"";height:1px;width:60px;background:var(--line)}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:20px 0}.feat div{background:#ffffff08;border:1px solid var(--line);border-radius:14px;padding:12px 8px;text-align:center;font-size:13px}.feat b{display:block;font-size:24px}
+.lp{width:84px;height:84px;border-radius:20px;object-fit:cover;display:none;margin:0 auto 10px;border:2px solid var(--p)}
+</style></head><body><div id="toast"></div><div id="app"></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const app=$('#app'),money=n=>'$'+(+n).toFixed(2),fmt=t=>new Date(t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+let T=localStorage.el_tok||'';
+async function api(p,m='GET',b){const r=await fetch('/api'+p,{method:m,headers:{'Content-Type':'application/json',...(T?{Authorization:'Bearer '+T}:{})},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong');return j}
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3000)}
+const run=async f=>{try{await f()}catch(e){toast(e.message)}};
+const V=id=>document.getElementById(id).value;
+
+/* ---------- OWNER ---------- */
+let R=null,D={customers:[],orders:[],reviews:[]},tab='details',poll;
+async function owner(){if(!T)return auth();try{R=(await api('/me')).r}catch{T='';localStorage.removeItem('el_tok');return auth()}document.body.className='';setBg(R.logo);dash();clearInterval(poll);poll=setInterval(()=>{if(tab==='orders'||tab==='customers')load(true)},10000)}
+let PL='';
+function shrink(f,cb){if(!f)return;const i=new Image();i.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,320/Math.max(i.width,i.height));c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',.82))};i.src=URL.createObjectURL(f)}
+function setBg(l){let b=$('#bgl');if(!b){b=document.createElement('div');b.id='bgl';document.body.prepend(b)}b.style.backgroundImage=l?`url(${l})`:'none'}
+function auth(mode='login'){document.body.className='land';setBg(PL);const s=mode==='signup';
+app.innerHTML=`<div class="hero"><div class="em">🍽️</div><h1 class="serif">EL Restaurant OS</h1><div class="rule">WELCOME</div><p class="m" style="font-size:16px;max-width:460px;margin:6px auto">Every table a regular. Scan, reward, order and review, all run from one kitchen-side dashboard.</p>
+<div class="feat"><div><b>📱</b>QR table menus</div><div><b>🤖</b>AI menu waiter</div><div><b>🎁</b>Welcome rewards</div><div><b>⭐</b>Reviews &amp; loyalty</div></div></div>
+<div class="card" style="max-width:420px;margin:auto"><h2 class="serif c">${s?'Open your restaurant':'Welcome back, chef'}</h2><br>${s?`<img class="lp" id="lp" ${PL?`src="${PL}" style="display:block"`:''}><label>Restaurant name</label><input id="n"><label>Logo (shows blurred behind your dashboard)</label><input type="file" accept="image/*" onchange="shrink(this.files[0],d=>{PL=d;setBg(d);$('#lp').src=d;$('#lp').style.display='block'})">`:''}<label>Email</label><input id="e" type="email"><label>Password</label><input id="pw" type="password">
+<button class="w" onclick="run(async()=>{const r=await api('/${mode}','POST',{name:${s}?V('n'):'',email:V('e'),password:V('pw')});T=r.token;localStorage.el_tok=T;if(PL){await api('/me','PUT',{logo:PL});PL=''}owner()})">${s?'Create my restaurant':'Sign in'}</button>
+<p class="c m" style="margin-bottom:0">${s?'Have an account?':'New restaurant?'} <a href="#" style="color:var(--p)" onclick="auth('${s?'login':'signup'}');return false">${s?'Sign in':'Sign up'}</a></p></div>`}
+async function load(quiet){try{D=await api('/me/data');if(quiet)render()}catch(e){if(!quiet)toast(e.message)}}
+async function dash(){await load();render()}
+function render(){const tabs=[['details','Details'],['menu','Menu'],['orders','Orders'],['customers','Customers'],['share','QR & Link']];
+app.innerHTML=`<div class="hd" style="justify-content:space-between"><div class="hd">${R.logo?`<img class="logo" src="${R.logo}">`:''}<div><h2>${esc(R.name)}</h2><div class="m">${esc(R.email)}</div></div></div><button class="g s" onclick="localStorage.removeItem('el_tok');T='';location.href='/owner'">Sign out</button></div>
+<div class="tabs">${tabs.map(([k,v])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';render()">${v}${k==='orders'?` (${D.orders.filter(o=>o.status!=='done').length})`:''}</button>`).join('')}</div><div id="pane"></div>`;
+$('#pane').innerHTML=({details:pDetails,menu:pMenu,orders:pOrders,customers:pCust,share:pShare})[tab]()}
+const keep=()=>{R.name=V('d_n');R.tagline=V('d_t');R.phone=V('d_p');R.address=V('d_a');R.offer=V('d_o');R.reviewUrl=V('d_r')};
+function pDetails(){return`<div class="card"><label>Restaurant name</label><input id="d_n" value="${esc(R.name)}"><label>Tagline</label><input id="d_t" value="${esc(R.tagline)}">
+<label>WhatsApp / phone (with country code)</label><input id="d_p" value="${esc(R.phone)}"><label>Address</label><input id="d_a" value="${esc(R.address)}">
+<label>Welcome reward (what new guests get)</label><input id="d_o" value="${esc(R.offer)}"><label>Google review link</label><input id="d_r" value="${esc(R.reviewUrl)}" placeholder="https://g.page/r/...">
+<label>Logo (saved instantly, appears blurred behind your dashboard)</label>${R.logo?`<img class="logo" src="${R.logo}" style="margin:4px 0 8px;display:block">`:''}<input type="file" accept="image/*" onchange="logo(this)">${R.logo?`<button class="g s" style="margin-bottom:12px" onclick="rmLogo()">Remove logo</button>`:''}<button onclick="run(async()=>{keep();R=(await api('/me','PUT',R)).r;toast('Saved');render()})">Save details</button></div>`}
+function logo(el){shrink(el.files[0],d=>{keep();R.logo=d;setBg(d);run(async()=>{R=(await api('/me','PUT',{logo:d})).r;toast('Logo saved');render()})})}
+function rmLogo(){run(async()=>{R=(await api('/me','PUT',{logo:''})).r;setBg('');render()})}
+function pMenu(){return`<div class="card"><div class="m" style="margin-bottom:8px">Add every dish. List allergens/dietary info (e.g. "gluten-free, contains dairy") so the AI answers safely.</div>
+${R.menu.map((i,k)=>`<div class="row" style="margin-bottom:8px"><input placeholder="Name" value="${esc(i.name)}" oninput="R.menu[${k}].name=this.value"><input type="number" step="0.01" placeholder="Price" value="${i.price}" oninput="R.menu[${k}].price=this.value"><input placeholder="Category" value="${esc(i.category)}" oninput="R.menu[${k}].category=this.value"><input placeholder="Description" value="${esc(i.desc)}" oninput="R.menu[${k}].desc=this.value"><input placeholder="Allergens / dietary" value="${esc(i.allergens)}" oninput="R.menu[${k}].allergens=this.value"><button class="g s" onclick="R.menu.splice(${k},1);render()">✕</button></div>`).join('')}
+<button class="g" onclick="R.menu.push({name:'',price:'',category:'${esc(R.menu.at(-1)?.category||'Starters')}',desc:'',allergens:''});render()">+ Add dish</button>
+<button onclick="run(async()=>{R=(await api('/me','PUT',{menu:R.menu})).r;toast('Menu saved');render()})">Save menu</button></div>`}
+function pOrders(){const o=D.orders;return`<div class="card"><div class="hd" style="justify-content:space-between"><b>Redeem a reward code</b></div><div style="display:flex;gap:8px;margin-top:6px"><input id="rc" placeholder="MJ-7K2J" style="margin:0"><button onclick="run(async()=>{const r=await api('/me/redeem','POST',{code:V('rc')});toast('✓ '+r.name+' - '+r.offer);load(true)})">Redeem</button></div></div>
+${o.length?o.map(x=>`<div class="card"><div class="hd" style="justify-content:space-between"><b>${esc(x.customer)} ${x.table?'· Table '+esc(x.table):''}</b><span class="pill">${x.status}</span></div><div class="m">${fmt(x.created)} ${esc(x.phone)}</div>
+<div>${x.items.map(i=>`${i.qty}× ${esc(i.name)}`).join('<br>')}</div>${x.note?`<div class="m">Note: ${esc(x.note)}</div>`:''}<b>${money(x.total)}</b>
+<div style="margin-top:8px;display:flex;gap:6px">${['new','preparing','done'].map(s=>`<button class="${x.status===s?'':'g'} s" onclick="run(async()=>{await api('/me/order','POST',{id:'${x.id}',status:'${s}'});load(true)})">${s}</button>`).join('')}</div></div>`).join(''):'<p class="m c">No orders yet.</p>'}`}
+function pCust(){const c=D.customers,rv=D.reviews;const bd=x=>{const w=x.birthday&&/\w/.test(x.birthday)?x.birthday:'';return w};
+const wa=x=>`https://wa.me/${x.phone.replace(/\D/g,'')}?text=${encodeURIComponent(`Hi ${x.name}, ${R.name} here! Your ${R.offer} reward (${x.code}) is waiting for you. Come see us soon!`)}`;
+return`<div class="card"><b>${c.length} customers</b><div style="overflow:auto"><table><tr><th>Name</th><th>Phone</th><th>Birthday</th><th>Code</th><th>Points</th><th></th></tr>${c.map(x=>`<tr><td>${esc(x.name)}<div class="m">${esc(x.email)}</div></td><td>${esc(x.phone)}</td><td>${esc(bd(x))}</td><td>${x.code}<div class="m ${x.redeemed?'ok':x.expires<Date.now()?'bad':''}">${x.redeemed?'redeemed':x.expires<Date.now()?'expired':'valid till '+new Date(x.expires).toLocaleDateString()}</div></td><td>${x.points}</td><td><a class="btn s" target="_blank" href="${wa(x)}">WhatsApp</a></td></tr>`).join('')}</table></div></div>
+<div class="card"><b>Reviews (${rv.length})</b>${rv.map(x=>`<div class="item"><div><span class="ok">${'★'.repeat(x.rating)}</span> ${esc(x.customer)}<div class="m">${esc(x.text)}</div></div><div class="m">${fmt(x.created)}</div></div>`).join('')}</div>`}
+function pShare(){const u=location.origin+'/r/'+R.slug;return`<div class="card c"><h3>Your restaurant link</h3><p><b>${u}</b></p><img alt="QR" width="260" height="260" style="background:#fff;border-radius:14px;padding:10px" src="https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=0&data=${encodeURIComponent(u)}"><p class="m">Print this QR for your tables. Guests who scan it are locked into <b>${esc(R.name)}</b> only, with no restaurant search.</p>
+<button onclick="navigator.clipboard.writeText('${u}');toast('Link copied')">Copy link</button> <a class="btn g" href="${u}" target="_blank">Preview</a></div>`}
+
+/* ---------- CUSTOMER (locked to one restaurant) ---------- */
+let r,cust,cart={},msgs=[],S;
+async function customer(slug){S=slug;try{r=await api('/r/'+slug)}catch{localStorage.removeItem('el_lock');app.innerHTML='<p class="c" style="margin-top:80px">This restaurant link is not valid.</p>';return}
+document.title=r.name;setBg(r.logo);cust=JSON.parse(localStorage['el_c_'+slug]||'null');
+app.innerHTML=`<div class="c" style="margin-top:90px">${r.logo?`<img class="logo" src="${r.logo}" style="width:88px;height:88px">`:''}<h1>${esc(r.name)}</h1><div class="m">${esc(r.tagline)}</div><div class="m" style="margin-top:30px">Loading menu…</div></div>`;
+setTimeout(()=>cust?menu():offer(),900)}
+function offer(){app.innerHTML+=`<div class="modal"><div class="card c"><div style="font-size:40px">🎁</div><div class="m">A GIFT BEFORE YOU ORDER</div><h2>Would you like a<br><span style="font-size:28px">${esc(r.offer.toUpperCase())}?</span></h2><button class="w" onclick="claimForm()">Yes, claim it</button><p><a href="#" class="m" onclick="menu();return false">No thanks, show the menu</a></p></div></div>`}
+function claimForm(){app.innerHTML=`<div class="card" style="margin-top:40px"><h2>Claim your reward</h2><div class="m">Tell us a little about you.</div><br><label>Name</label><input id="c_n" autocomplete="name"><label>Phone</label><input id="c_p" type="tel" autocomplete="tel"><label>Email</label><input id="c_e" type="email" autocomplete="email"><label>Birthday</label><input id="c_b" placeholder="e.g. June 14">
+<button class="w" onclick="run(async()=>{cust=await api('/r/'+S+'/claim','POST',{name:V('c_n'),phone:V('c_p'),email:V('c_e'),birthday:V('c_b')});localStorage['el_c_'+S]=JSON.stringify(cust);reward()})">Get my reward</button></div>`}
+function reward(){const d=Math.max(0,Math.ceil((cust.expires-Date.now())/864e5));app.innerHTML=`<div class="card c" style="margin-top:40px"><div class="m">Your reward is ready</div><h2>${esc(r.offer.toUpperCase())}</h2><div class="m">for ${esc(cust.name)} · next visit</div><div class="code">${cust.code}</div><div class="m">Show this code to your waiter · valid <b>${d} days</b></div><br><button class="w" onclick="menu()">Open the menu</button></div>`}
+function menu(){const cats=[...new Set(r.menu.map(i=>i.category))];
+app.innerHTML=`<div class="hd" style="justify-content:space-between"><div class="hd">${r.logo?`<img class="logo" src="${r.logo}">`:''}<div><h2>${esc(r.name)}</h2><div class="m">Browse, or just ask me anything.</div></div></div>${cust?`<span class="pill" onclick="reward()">🎁 ${cust.code}</span>`:''}</div>
+<div class="card">${cats.length?cats.map(c=>`<div class="cat">${esc(c.toUpperCase())}</div>${r.menu.map((i,k)=>[i,k]).filter(([i])=>i.category===c).map(([i,k])=>row(i,k)).join('')}`).join(''):'<p class="m c">The menu has not been added yet.</p>'}</div>
+<div id="chat">${msgs.map(bub).join('')}</div>
+<div class="bar"><div><div id="cartbar"></div><div class="ask"><input id="q" placeholder="Ask about the menu…" onkeydown="if(event.key==='Enter')ask()"><button onclick="ask()">↑</button></div></div></div>`;cartBar()}
+const row=(i,k)=>`<div class="item"><div><b>${esc(i.name)}</b>${i.allergens?` <span class="pill">${esc(i.allergens)}</span>`:''}<div class="m">${esc(i.desc)}</div></div><div style="text-align:right"><b>${money(i.price)}</b><br><button class="add" onclick="add(${k})">+</button></div></div>`;
+const bub=x=>`<div class="bub ${x.role==='user'?'u':'a'}">${esc(x.content)}${(x.items||[]).map(n=>{const k=r.menu.findIndex(i=>i.name===n);return k<0?'':`<div class="card" style="margin:8px 0 0;padding:8px 12px">${row(r.menu[k],k)}</div>`}).join('')}</div>`;
+function add(k){const n=r.menu[k].name;cart[n]=(cart[n]||0)+1;cartBar();toast('Added '+n)}
+function cartBar(){const e=$('#cartbar');if(!e)return;const n=Object.values(cart).reduce((a,b)=>a+b,0);if(!n){e.innerHTML='';return}
+const t=Object.entries(cart).reduce((s,[k,q])=>s+q*r.menu.find(i=>i.name===k).price,0);e.innerHTML=`<div class="cart"><span>${n} item${n>1?'s':''} · ${money(t)}</span><span><button class="g s" onclick="cart={};cartBar()">Clear</button> <button class="s" onclick="checkout()">Place order</button></span></div>`}
+async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';msgs.push({role:'user',content:q});const el=$('#chat');el.innerHTML=msgs.map(bub).join('')+'<div class="bub a m">…</div>';el.lastChild.scrollIntoView({behavior:'smooth',block:'center'});
+try{const a=await api('/r/'+S+'/chat','POST',{messages:msgs});msgs.push({role:'assistant',content:a.reply,items:a.items})}catch(e){msgs.push({role:'assistant',content:'Sorry, I could not answer right now ('+e.message+').'})}
+el.innerHTML=msgs.map(bub).join('');el.lastChild.scrollIntoView({behavior:'smooth',block:'center'})}
+function checkout(){app.insertAdjacentHTML('beforeend',`<div class="modal" id="mo"><div class="card"><h3>Confirm order</h3>${Object.entries(cart).map(([k,q])=>`<div class="item"><span>${q}× ${esc(k)}</span></div>`).join('')}<label>Table number</label><input id="o_t"><label>Notes / allergies</label><input id="o_n"><button class="w" onclick="run(placeOrder)">Send to kitchen</button><p class="c"><a href="#" class="m" onclick="$('#mo').remove();return false">Back</a></p></div></div>`)}
+async function placeOrder(){const x=await api('/r/'+S+'/order','POST',{code:cust?.code,table:V('o_t'),note:V('o_n'),items:Object.entries(cart).map(([name,qty])=>({name,qty}))});cart={};if(cust){cust.points=x.points;localStorage['el_c_'+S]=JSON.stringify(cust)}feedback(x)}
+let stars=0;function feedback(x){app.innerHTML=`<div class="card c" style="margin-top:40px"><div class="ok" style="font-size:34px">✓</div><h2>Order placed · ${money(x.total)}</h2>${cust?`<div class="m">Loyalty points: <b>${x.points}</b> (+50)</div>`:''}<br><div class="m">Thanks for dining${cust?', <b>'+esc(cust.name)+'</b>':''}! How was your experience?</div><div class="stars" id="st">${[1,2,3,4,5].map(i=>`<span onclick="rate(${i})">★</span>`).join('')}</div><textarea id="rv" rows="3" placeholder="Tell us more (optional)"></textarea>
+<button class="w" onclick="run(sendReview)">Submit</button><p><a href="#" class="m" onclick="menu();return false">Back to menu</a></p></div>`}
+function rate(n){stars=n;[...$('#st').children].forEach((s,i)=>s.className=i<n?'on':'')}
+async function sendReview(){if(!stars)throw new Error('Tap a star rating');const t=V('rv');await api('/r/'+S+'/review','POST',{code:cust?.code,rating:stars,text:t});
+app.innerHTML=`<div class="card c" style="margin-top:40px"><h2>Thank you! 💜</h2>${stars>=4&&r.reviewUrl?`<p class="m">Would you share it on Google?</p><button class="w" onclick="navigator.clipboard.writeText(${JSON.stringify(t)}).catch(()=>{});window.open(${JSON.stringify(r.reviewUrl)},'_blank')">Post a Google review</button><br><br>`:''}<button class="w g" onclick="menu()">Back to menu</button></div>`}
+/* ---------- routing: a customer who opens a restaurant is locked to it ---------- */
+const m=location.pathname.match(/^\/r\/([\w-]+)/),lock=localStorage.el_lock;
+if(m){localStorage.el_lock=m[1];document.body.className='cust';customer(m[1])}
+else if(lock&&location.pathname!=='/owner')location.replace('/r/'+lock);
+else owner();
+
+</script></body></html>
