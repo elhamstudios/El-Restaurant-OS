@@ -1,0 +1,109 @@
+// EL Restaurant OS - zero-dependency Node server (Node 18+). Env: GROQ_API_KEY, SECRET, PORT, DATA_DIR, GROQ_MODEL
+const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
+const PORT=process.env.PORT||3000,KEY=process.env.GROQ_API_KEY,MODEL=process.env.GROQ_MODEL||'llama-3.3-70b-versatile';
+const DIR=process.env.DATA_DIR||path.join(__dirname,'data');
+const F=path.join(DIR,'db.json');
+let db={restaurants:{},customers:[],orders:[],reviews:[],secret:crypto.randomBytes(32).toString('hex')};
+let SECRET=process.env.SECRET||'';
+// Storage: Supabase (free, persistent) when SUPABASE_URL + SUPABASE_KEY are set, otherwise a local file.
+const SBU=(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_KEY,SB=SBU&&SBK;
+const SH={apikey:SBK,Authorization:'Bearer '+SBK,'Content-Type':'application/json'};
+let saving=false,dirty=false;
+async function flush(){if(saving){dirty=true;return}saving=true;try{do{dirty=false;const r=await fetch(SBU+'/rest/v1/store',{method:'POST',headers:{...SH,Prefer:'resolution=merge-duplicates'},body:JSON.stringify({id:1,data:db})});if(!r.ok)console.error('Supabase save failed',r.status,await r.text())}while(dirty)}catch(e){console.error('Supabase save error',e.message)}finally{saving=false}}
+const save=()=>{if(SB)return void flush();fs.mkdirSync(DIR,{recursive:true});fs.writeFileSync(F+'.tmp',JSON.stringify(db));fs.renameSync(F+'.tmp',F)};
+async function init(){
+  if(SB){const r=await fetch(SBU+'/rest/v1/store?id=eq.1&select=data',{headers:SH});if(!r.ok)throw new Error('Supabase load failed '+r.status+' '+await r.text());const j=await r.json();if(j[0]&&j[0].data)db={...db,...j[0].data}}
+  else try{db={...db,...JSON.parse(fs.readFileSync(F,'utf8'))}}catch{}
+  SECRET=SECRET||db.secret;save();
+}
+const id=()=>crypto.randomBytes(6).toString('hex');
+const hashPw=(p,s=crypto.randomBytes(16).toString('hex'))=>s+':'+crypto.scryptSync(p,s,32).toString('hex');
+const checkPw=(p,h)=>{const[s]=h.split(':');const a=Buffer.from(hashPw(p,s)),b=Buffer.from(h);return a.length===b.length&&crypto.timingSafeEqual(a,b)};
+const sign=o=>{const b=Buffer.from(JSON.stringify(o)).toString('base64url');return b+'.'+crypto.createHmac('sha256',SECRET).update(b).digest('base64url')};
+const verify=t=>{try{const[b,s]=t.split('.');if(s!==crypto.createHmac('sha256',SECRET).update(b).digest('base64url'))return null;const o=JSON.parse(Buffer.from(b,'base64url'));return o.exp>Date.now()?o:null}catch{return null}};
+const slugify=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'restaurant';
+const str=(v,n=200)=>String(v??'').trim().slice(0,n);
+const pub=r=>({slug:r.slug,name:r.name,tagline:r.tagline,phone:r.phone,address:r.address,logo:r.logo,offer:r.offer,reviewUrl:r.reviewUrl,menu:r.menu});
+const hits={};const limited=(ip,n)=>{const k=ip+n,t=Date.now();hits[k]=(hits[k]||[]).filter(x=>t-x<60000);hits[k].push(t);return hits[k].length>n};
+const body=req=>new Promise((res,rej)=>{let d='';req.on('data',c=>{d+=c;if(d.length>6e6){rej(new Error('Too large'));req.destroy()}});req.on('end',()=>{try{res(d?JSON.parse(d):{})}catch{rej(new Error('Bad JSON'))}})});
+const out=(res,c,o)=>{res.writeHead(c,{'Content-Type':'application/json'});res.end(JSON.stringify(o))};
+const cleanMenu=m=>(Array.isArray(m)?m:[]).slice(0,300).map(i=>({name:str(i.name,80),price:Math.max(0,Number(i.price)||0),category:str(i.category,40)||'Menu',desc:str(i.desc,200),allergens:str(i.allergens,120)})).filter(i=>i.name);
+
+async function chat(r,messages){
+  if(!KEY)throw Object.assign(new Error('AI is not configured (missing GROQ_API_KEY)'),{code:503});
+  const menu=r.menu.map(i=>`${i.name} | $${i.price} | ${i.category} | ${i.desc} | allergens/dietary: ${i.allergens||'not listed'}`).join('\n');
+  const sys=`You are the friendly AI menu assistant for "${r.name}". ${r.tagline||''}
+Answer ONLY from this menu. Never invent dishes, prices or allergen facts; if allergen info is not listed, say you are not sure and ask them to check with staff. Be brief (1-3 sentences). Suggest items by exact menu name.
+MENU:\n${menu||'(menu not uploaded yet)'}
+Reply ONLY as JSON: {"reply":"text","items":["exact item names you recommend"]}`;
+  const msgs=(Array.isArray(messages)?messages:[]).slice(-10).map(m=>({role:m.role==='assistant'?'assistant':'user',content:str(m.content,500)}));
+  const rr=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+KEY},body:JSON.stringify({model:MODEL,temperature:0.3,max_tokens:400,response_format:{type:'json_object'},messages:[{role:'system',content:sys},...msgs]})});
+  if(!rr.ok)throw Object.assign(new Error('AI error '+rr.status),{code:502});
+  const j=await rr.json();let o;try{o=JSON.parse(j.choices[0].message.content)}catch{o={reply:j.choices?.[0]?.message?.content||'Sorry, try again.',items:[]}}
+  const names=new Set(r.menu.map(i=>i.name));
+  return{reply:str(o.reply,800),items:(Array.isArray(o.items)?o.items:[]).filter(n=>names.has(n)).slice(0,6)};
+}
+
+const INDEX=path.join(__dirname,'public','index.html');
+const server=http.createServer(async(req,res)=>{
+  const u=new URL(req.url,'http://x'),p=u.pathname,ip=req.socket.remoteAddress;
+  try{
+    if(!p.startsWith('/api/')){res.writeHead(200,{'Content-Type':'text/html'});return res.end(fs.readFileSync(INDEX))}
+    const b=req.method==='GET'?{}:await body(req);
+    const auth=()=>{const o=verify((req.headers.authorization||'').slice(7));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});return r};
+    let m;
+    if(p==='/api/signup'&&req.method==='POST'){
+      if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
+      const email=str(b.email).toLowerCase(),name=str(b.name,60),pw=String(b.password||'');
+      if(!/^\S+@\S+\.\S+$/.test(email)||!name||pw.length<6)throw new Error('Enter restaurant name, valid email and a password of 6+ characters');
+      if(Object.values(db.restaurants).some(r=>r.email===email))throw new Error('Email already registered');
+      let slug=slugify(name);while(Object.values(db.restaurants).some(r=>r.slug===slug))slug+='-'+id().slice(0,3);
+      const r={id:id(),slug,email,pw:hashPw(pw),name,tagline:'',phone:'',address:'',logo:'',offer:'Free Appetizer',reviewUrl:'',menu:[],created:Date.now()};
+      db.restaurants[r.id]=r;save();return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
+    }
+    if(p==='/api/login'&&req.method==='POST'){
+      if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
+      const r=Object.values(db.restaurants).find(r=>r.email===str(b.email).toLowerCase());
+      if(!r||!checkPw(String(b.password||''),r.pw))throw new Error('Wrong email or password');
+      return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
+    }
+    if(p==='/api/me'&&req.method==='GET'){const r=auth();return out(res,200,{r:{...pub(r),email:r.email}})}
+    if(p==='/api/me'&&req.method==='PUT'){const r=auth();
+      for(const k of['name','tagline','phone','address','offer','reviewUrl'])if(k in b)r[k]=str(b[k],k==='reviewUrl'?300:120);
+      if(!r.name)throw new Error('Name required');
+      if('logo' in b)r.logo=String(b.logo||'').startsWith('data:image/')&&b.logo.length<900000?b.logo:'';
+      if('menu' in b)r.menu=cleanMenu(b.menu);
+      save();return out(res,200,{r:pub(r)});}
+    if(p==='/api/me/data'){const r=auth();return out(res,200,{customers:db.customers.filter(c=>c.rid===r.id).reverse(),orders:db.orders.filter(o=>o.rid===r.id).reverse().slice(0,200),reviews:db.reviews.filter(x=>x.rid===r.id).reverse()})}
+    if(p==='/api/me/redeem'&&req.method==='POST'){const r=auth();const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
+      if(!c)throw new Error('Code not found');if(c.redeemed)throw new Error('Already redeemed');if(c.expires<Date.now())throw new Error('Code expired');
+      c.redeemed=true;save();return out(res,200,{ok:true,name:c.name,offer:r.offer})}
+    if(p==='/api/me/order'&&req.method==='POST'){const r=auth();const o=db.orders.find(o=>o.id===b.id&&o.rid===r.id);if(!o)throw new Error('Not found');o.status=['new','preparing','done'].includes(b.status)?b.status:o.status;save();return out(res,200,{ok:true})}
+    if((m=p.match(/^\/api\/r\/([\w-]+)(?:\/(\w+))?$/))){
+      const r=Object.values(db.restaurants).find(r=>r.slug===m[1]);if(!r)throw Object.assign(new Error('Restaurant not found'),{code:404});
+      const act=m[2];
+      if(!act&&req.method==='GET')return out(res,200,pub(r));
+      if(act==='claim'){
+        if(limited(ip,15))throw Object.assign(new Error('Too many attempts'),{code:429});
+        const name=str(b.name,60),phone=str(b.phone,25).replace(/[^\d+]/g,''),email=str(b.email,100);
+        if(!name||phone.replace(/\D/g,'').length<7)throw new Error('Enter your name and a valid phone number');
+        let c=db.customers.find(c=>c.rid===r.id&&c.phone===phone);
+        if(!c){let code;do code=(name[0]+(name.split(' ')[1]||name)[0]).toUpperCase().replace(/[^A-Z]/g,'X')+'-'+crypto.randomBytes(3).toString('hex').slice(0,4).toUpperCase();while(db.customers.some(x=>x.code===code));
+          c={id:id(),rid:r.id,name,phone,email,birthday:str(b.birthday,20),code,points:0,redeemed:false,created:Date.now(),expires:Date.now()+14*864e5};db.customers.push(c);save()}
+        return out(res,200,{code:c.code,name:c.name,expires:c.expires,redeemed:c.redeemed,points:c.points});
+      }
+      if(act==='chat'){if(limited(ip,30))throw Object.assign(new Error('Slow down a little'),{code:429});return out(res,200,await chat(r,b.messages))}
+      if(act==='order'){
+        const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
+        const items=(Array.isArray(b.items)?b.items:[]).map(i=>{const mi=r.menu.find(x=>x.name===i.name);return mi&&{name:mi.name,price:mi.price,qty:Math.min(20,Math.max(1,parseInt(i.qty)||1))}}).filter(Boolean);
+        if(!items.length)throw new Error('Cart is empty');
+        const o={id:id(),rid:r.id,customer:c?c.name:'Guest',phone:c?c.phone:'',code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,total:+items.reduce((s,i)=>s+i.price*i.qty,0).toFixed(2),status:'new',created:Date.now()};
+        db.orders.push(o);if(c)c.points+=50;save();return out(res,200,{ok:true,total:o.total,points:c?c.points:0});
+      }
+      if(act==='review'){const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
+        db.reviews.push({id:id(),rid:r.id,customer:c?c.name:'Guest',rating:Math.min(5,Math.max(1,parseInt(b.rating)||5)),text:str(b.text,500),created:Date.now()});save();return out(res,200,{ok:true})}
+    }
+    out(res,404,{error:'Not found'});
+  }catch(e){out(res,e.code>=400?e.code:400,{error:e.message})}
+});
+init().then(()=>server.listen(PORT,()=>console.log('EL Restaurant OS on :'+PORT+(SB?' [Supabase storage]':' [local file storage]')+(KEY?'':'  (set GROQ_API_KEY to enable AI chat)')))).catch(e=>{console.error(e.message);process.exit(1)});
