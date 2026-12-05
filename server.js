@@ -229,11 +229,31 @@ const server=http.createServer(async(req,res)=>{
         const items=(Array.isArray(b.items)?b.items:[]).map(i=>{const mi=r.menu.find(x=>x.name===i.name);return mi&&{name:mi.name,price:mi.price,qty:Math.min(20,Math.max(1,parseInt(i.qty)||1))}}).filter(Boolean);
         if(!items.length)throw new Error('Cart is empty');
         const guestPhone=str(b.phone,25).replace(/[^\d+]/g,'');if(guestPhone&&guestPhone.replace(/\D/g,'').length<7)throw new Error('Enter a valid phone number for order updates');
-        const o={id:id(),rid:r.id,customer:c?c.name:'Guest',phone:c?c.phone:guestPhone,code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,total:+items.reduce((s,i)=>s+i.price*i.qty,0).toFixed(2),status:'new',created:Date.now()};
-        db.orders.push(o);if(c)c.points+=50;save();return out(res,200,{ok:true,total:o.total,points:c?c.points:0});
+        const receiptToken=crypto.randomBytes(32).toString('hex');
+        const o={id:id(),rid:r.id,customer:c?c.name:'Guest',phone:c?c.phone:guestPhone,code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,total:+items.reduce((s,i)=>s+i.price*i.qty,0).toFixed(2),status:'new',created:Date.now(),receiptTokenHash:crypto.createHash('sha256').update(receiptToken).digest('hex'),customerConfirmedAt:null};
+        db.orders.push(o);if(c)c.points+=50;save();return out(res,200,{ok:true,id:o.id,receiptToken,total:o.total,points:c?c.points:0});
       }
-      if(act==='review'){const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
-        db.reviews.push({id:id(),rid:r.id,customer:c?c.name:'Guest',rating:Math.min(5,Math.max(1,parseInt(b.rating)||5)),text:str(b.text,500),created:Date.now()});save();return out(res,200,{ok:true})}
+      if(act==='track'&&req.method==='GET'){
+        const order=db.orders.find(x=>x.id===str(u.searchParams.get('order'),40)&&x.rid===r.id);
+        const token=str(u.searchParams.get('token'),100),hash=crypto.createHash('sha256').update(token).digest('hex');
+        if(!order||!order.receiptTokenHash||order.receiptTokenHash!==hash)throw Object.assign(new Error('Order tracking link is invalid'),{code:404});
+        return out(res,200,{status:order.status,confirmed:!!order.customerConfirmedAt,confirmedAt:order.customerConfirmedAt||null,created:order.created});
+      }
+      if(act==='confirm'&&req.method==='POST'){
+        const order=db.orders.find(x=>x.id===str(b.orderId,40)&&x.rid===r.id);
+        const token=str(b.token,100),hash=crypto.createHash('sha256').update(token).digest('hex');
+        if(!order||!order.receiptTokenHash||order.receiptTokenHash!==hash)throw Object.assign(new Error('Order confirmation link is invalid'),{code:404});
+        if(order.customerConfirmedAt)return out(res,200,{ok:true,alreadyConfirmed:true});
+        if(order.status!=='done')throw Object.assign(new Error('The restaurant has not marked this order ready yet'),{code:409});
+        order.customerConfirmedAt=Date.now();save();return out(res,200,{ok:true,confirmedAt:order.customerConfirmedAt});
+      }
+      if(act==='review'&&req.method==='POST'){
+        const order=db.orders.find(x=>x.id===str(b.orderId,40)&&x.rid===r.id);
+        const token=str(b.token,100),hash=crypto.createHash('sha256').update(token).digest('hex');
+        if(!order||!order.receiptTokenHash||order.receiptTokenHash!==hash)throw Object.assign(new Error('Review link is invalid'),{code:404});
+        if(!order.customerConfirmedAt)throw Object.assign(new Error('Please confirm that you received your food first'),{code:403});
+        if(db.reviews.some(x=>x.orderId===order.id))throw Object.assign(new Error('A review has already been submitted for this order'),{code:409});
+        db.reviews.push({id:id(),rid:r.id,orderId:order.id,customer:order.customer,rating:Math.min(5,Math.max(1,parseInt(b.rating)||5)),text:str(b.text,500),created:Date.now()});save();return out(res,200,{ok:true})}
     }
     out(res,404,{error:'Not found'});
   }catch(e){out(res,e.code>=400?e.code:400,{error:e.message})}
