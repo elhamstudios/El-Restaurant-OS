@@ -65,10 +65,10 @@ app.innerHTML=`<div class="hero" style="padding-top:8px"><img class="logoimg" sr
 <p class="c m" style="margin-bottom:0">${s?'Have an account?':'New restaurant?'} <a href="#" style="color:var(--p)" onclick="auth('${s?'login':'signup'}');return false">${s?'Sign in':'Sign up'}</a></p></div>`}
 async function load(quiet){try{D=await api('/me/data');if(quiet)render()}catch(e){if(!quiet)toast(e.message)}}
 async function dash(){await load();render()}
-function render(){const tabs=[['dashboard','Overview'],['details','Details'],['menu','Menu'],['orders','Orders'],['customers','Customers'],['share','QR & Link'],['settings','Settings']];
+function render(){const tabs=[['dashboard','Overview'],['details','Details'],['menu','Menu'],['orders','Orders'],['customers','Customers'],['staff','Team'],['share','QR & Link'],['settings','Settings']];
 app.innerHTML=`<div class="hd" style="justify-content:space-between"><div class="hd">${R.logo?`<img class="logo" src="${R.logo}">`:''}<div><h2>${esc(R.name)}</h2><div class="m">${esc(R.email)}</div></div></div><button class="g s" onclick="localStorage.removeItem('el_tok');T='';location.href='/owner'">Sign out</button></div>
 <div class="tabs">${tabs.map(([k,v])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';render()">${v}${k==='orders'?` (${D.orders.filter(o=>o.status!=='done').length})`:''}</button>`).join('')}</div><div id="pane"></div>`;
-$('#pane').innerHTML=({dashboard:pDashboard,details:pDetails,menu:pMenu,orders:pOrders,customers:pCust,share:pShare,settings:pSettings})[tab]()}
+$('#pane').innerHTML=({dashboard:pDashboard,details:pDetails,menu:pMenu,orders:pOrders,customers:pCust,staff:pStaff,share:pShare,settings:pSettings})[tab]()}
 function pDashboard(){
 const orders=D.orders||[],now=new Date(),todayStart=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime(),weekStart=todayStart-6*864e5;
 const today=orders.filter(o=>o.created>=todayStart),pending=orders.filter(o=>o.status==='new'||o.status==='preparing');
@@ -122,7 +122,48 @@ ${b(0,'Delete everything',"if(!confirm('Really delete this restaurant forever?')
 function pShare(){const u=location.origin+'/r/'+R.slug;return`<div class="card c"><h3>Your restaurant link</h3><p><b>${u}</b></p><img alt="QR" width="260" height="260" style="background:#fff;border-radius:14px;padding:10px" src="https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=0&data=${encodeURIComponent(u)}"><p class="m">Print this QR for your tables. Guests who scan it are locked into <b>${esc(R.name)}</b> only, with no restaurant search.</p>
 <button onclick="navigator.clipboard.writeText('${u}');toast('Link copied')">Copy link</button> <a class="btn g" href="${u}" target="_blank">Preview</a></div>`}
 
-/* ---------- CUSTOMER (locked to one restaurant) ---------- */
+
+/* ---------- TEAM MANAGEMENT ---------- */
+let staffData=null,staffInviteLink='';
+async function loadStaff(){try{staffData=await api('/me/staff');if(tab==='staff')render()}catch(e){toast(e.message)}}
+function pStaff(){if(!staffData){loadStaff();return '<div class="card">Loading your team…</div>'}
+ const members=staffData.staff||[],invites=staffData.invites||[];
+ return `<div class="card"><h3>Invite a team member</h3><div class="m">Create a private, one-time invitation. The name, email, role and restaurant are locked to this invitation.</div>
+ <label>Employee full name</label><input id="st_name" placeholder="e.g. Wayne">
+ <label>Employee email</label><input id="st_email" type="email" placeholder="wayne@example.com">
+ <label>Position</label><select id="st_role"><option value="chef">Chef</option><option value="reception">Receptionist</option></select>
+ <button class="w" onclick="run(createStaffInvite)">Generate private invitation</button>
+ ${staffInviteLink?`<div class="card"><b>Private invitation link</b><div class="m">Share this link directly with the employee. It expires in 72 hours and can only be used once.</div><input readonly value="${esc(staffInviteLink)}" onclick="this.select()"><button class="w" onclick="copyStaffInvite()">Copy invitation link</button><button class="w g" style="margin-top:8px" onclick="shareStaffInvite()">Share privately on WhatsApp</button></div>`:''}
+ </div><div class="card"><h3>Current team (${members.filter(s=>s.active).length})</h3>
+ ${members.length?members.map(s=>`<div class="item"><div><b>${esc(s.name)}</b><div class="m">${esc(s.email)} · ${s.role==='chef'?'Chef':'Receptionist'}</div><div class="m">${s.active?'Active':'Access revoked'}</div></div>${s.active?`<button class="g s" onclick="run(()=>removeStaff('${s.id}','${esc(s.name)}'))">Remove access</button>`:''}</div>`).join(''):'<p class="m">No staff members yet.</p>'}</div>
+ <div class="card"><h3>Pending invitations</h3>${invites.length?invites.map(i=>`<div class="item"><div><b>${esc(i.name)}</b><div class="m">${esc(i.email)} · ${i.role==='chef'?'Chef':'Receptionist'}</div><div class="m">Expires ${fmt(i.expires)}</div></div><span class="pill">Pending</span></div>`).join(''):'<p class="m">No pending invitations.</p>'}</div>`;
+}
+async function createStaffInvite(){const r=await api('/me/staff/invite','POST',{name:V('st_name'),email:V('st_email'),role:V('st_role')});staffInviteLink=r.link;staffData=null;toast('Private invitation created');await loadStaff()}
+function copyStaffInvite(){navigator.clipboard.writeText(staffInviteLink).then(()=>toast('Invitation link copied')).catch(()=>toast('Copy is unavailable on this device'))}
+function shareStaffInvite(){const message='You have been invited to join '+R.name+' on ELHAM Restaurant OS. Your assigned position and details are locked. Accept your private invitation here: '+staffInviteLink;window.open('https://wa.me/?text='+encodeURIComponent(message),'_blank')}
+async function removeStaff(id,name){if(!confirm('Remove '+name+' from your team? Their access will stop immediately.'))return;await api('/me/staff/remove','POST',{id});staffData=null;await loadStaff();toast('Staff access revoked')}
+
+/* ---------- STAFF WORKSPACE ---------- */
+let teamProfile=null,teamOrders=[],teamPoll=null;
+function teamLoginScreen(){document.body.className='land';app.innerHTML=`<div class="card" style="margin-top:70px"><h2>Staff sign in</h2><div class="m">Sign in with the email and password you used when accepting your invitation.</div><label>Email</label><input id="tm_email" type="email" autocomplete="username"><label>Password</label><input id="tm_pw" type="password" autocomplete="current-password"><button class="w" onclick="run(teamLogin)">Sign in</button><p class="m c">Restaurant owners should use the owner dashboard.</p></div>`}
+async function teamLogin(){const r=await api('/team/login','POST',{email:V('tm_email'),password:V('tm_pw')});T=r.token;localStorage.el_team_tok=T;await team()}
+async function team(){clearInterval(teamPoll);T=localStorage.el_team_tok||'';if(!T){teamLoginScreen();return}
+ try{teamProfile=await api('/team/me');await loadTeamOrders();renderTeam();teamPoll=setInterval(async()=>{await loadTeamOrders();renderTeam()},10000)}
+ catch(e){localStorage.removeItem('el_team_tok');T='';teamLoginScreen();toast(e.message)}}
+async function loadTeamOrders(){const d=await api('/team/data');teamOrders=d.orders||[]}
+function renderTeam(){document.body.className='';const s=teamProfile.staff,r=teamProfile.restaurant,chef=s.role==='chef';
+ app.innerHTML=`<div class="hd" style="justify-content:space-between"><div class="hd">${r.logo?`<img class="logo" src="${r.logo}">`:''}<div><h2>${esc(r.name)}</h2><div class="m">${esc(s.name)} · ${chef?'Chef':'Receptionist'}</div></div></div><button class="g s" onclick="localStorage.removeItem('el_team_tok');T='';clearInterval(teamPoll);teamLoginScreen()">Sign out</button></div>
+ <div class="card"><div class="hd" style="justify-content:space-between"><div><h3>${chef?'Kitchen orders':'Reception orders'}</h3><div class="m">Live updates every 10 seconds</div></div><button class="g s" onclick="run(async()=>{await loadTeamOrders();renderTeam()})">Refresh</button></div>
+ ${teamOrders.length?teamOrders.filter(o=>chef||o.status!=='done').map(o=>`<div class="card"><div class="hd" style="justify-content:space-between"><b>Order · ${esc(o.table?'Table '+o.table:o.customer||'Guest')}</b><span class="pill">${o.status==='new'?'Pending':o.status==='preparing'?'Preparing':'Ready'}</span></div><div class="m">${fmt(o.created)} · ${esc(o.customer||'Guest')}</div>
+ <div style="margin:10px 0">${(o.items||[]).map(i=>`<div class="item"><b>${i.qty} × ${esc(i.name)}</b></div>`).join('')}${o.note?`<div class="m">Special instructions: ${esc(o.note)}</div>`:''}</div>
+ ${chef?`<div style="display:flex;gap:6px;flex-wrap:wrap">${[['new','Pending'],['preparing','Start preparing'],['done','Mark ready']].map(([v,t])=>`<button class="s ${o.status===v?'':'g'}" onclick="run(()=>teamSetStatus('${o.id}','${v}'))">${t}</button>`).join('')}</div>`:o.phone?`<a class="btn s" target="_blank" href="https://wa.me/${o.phone.replace(/[^0-9]/g,'')}?text=${encodeURIComponent('Hello '+(o.customer||'')+', your order at '+r.name+' is '+(o.status==='new'?'pending':o.status==='preparing'?'being prepared':'ready')+'.')}">Notify customer on WhatsApp</a>`:'<div class="m">No customer phone number was provided for this order.</div>'}
+ </div>`).join(''):'<p class="m c">No orders to display right now.</p>'}</div>`;
+}
+async function teamSetStatus(id,status){await api('/team/order','POST',{id,status});await loadTeamOrders();renderTeam();toast('Order status updated')}
+async function joinInvitation(){document.body.className='';const token=new URLSearchParams(location.search).get('token')||'';if(!token){app.innerHTML='<div class="card">Invitation link is missing.</div>';return}
+ try{const inv=await api('/staff/invite?token='+encodeURIComponent(token));app.innerHTML=`<div class="card" style="margin-top:35px"><div class="m">ELHAM RESTAURANT OS · PRIVATE INVITATION</div><h1>Welcome, ${esc(inv.name)}!</h1><p>You have been invited to join <b>${esc(inv.restaurant)}</b>.</p><div class="card"><div class="item"><span class="m">Name</span><b>${esc(inv.name)}</b></div><div class="item"><span class="m">Email</span><b>${esc(inv.email)}</b></div><div class="item"><span class="m">Position</span><b>${inv.role==='chef'?'Chef':'Receptionist'}</b></div><div class="item"><span class="m">Restaurant</span><b>${esc(inv.restaurant)}</b></div><div class="item"><span class="m">Invited by</span><b>${esc(inv.owner)} owner</b></div></div><div class="m">These details are set by the restaurant owner and cannot be changed here.</div><label>Create your password (at least 8 characters)</label><input id="join_pw" type="password" autocomplete="new-password"><label>Confirm password</label><input id="join_pw2" type="password" autocomplete="new-password"><button class="w" onclick="run(async()=>{if(V('join_pw')!==V('join_pw2'))throw new Error('Passwords do not match');const a=await api('/staff/accept','POST',{token:${JSON.stringify(token)},password:V('join_pw')});localStorage.el_team_tok=a.token;location.href='/team'})">Accept invitation & join</button><p class="m c">This invitation is private, expires after 72 hours and can only be used once.</p></div>`}
+ catch(e){app.innerHTML='<div class="card c"><h2>Invitation unavailable</h2><p class="m">'+esc(e.message)+'</p></div>'}}
+\n/* ---------- CUSTOMER (locked to one restaurant) ---------- */
 let r,cust,cart={},msgs=[],S;
 async function customer(slug){S=slug;try{r=await api('/r/'+slug)}catch{localStorage.removeItem('el_lock');app.innerHTML='<p class="c" style="margin-top:80px">This restaurant link is not valid.</p>';return}
 document.title=r.name;applyTheme(r);setBg(r.logo);cust=JSON.parse(localStorage['el_c_'+slug]||'null');
@@ -155,6 +196,8 @@ app.innerHTML=`<div class="card c" style="margin-top:40px"><h2>Thank you! 💜</
 /* ---------- routing: a customer who opens a restaurant is locked to it ---------- */
 const m=location.pathname.match(/^\/r\/([\w-]+)/),lock=localStorage.el_lock;
 if(m){localStorage.el_lock=m[1];document.body.className='cust';customer(m[1])}
+else if(location.pathname==='/join')joinInvitation();
+else if(location.pathname==='/team')team();
 else if(lock&&location.pathname!=='/owner')location.replace('/r/'+lock);
 else owner();
 
