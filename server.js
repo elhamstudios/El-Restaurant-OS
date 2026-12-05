@@ -23,7 +23,7 @@ const sign=o=>{const b=Buffer.from(JSON.stringify(o)).toString('base64url');retu
 const verify=t=>{try{const[b,s]=t.split('.');if(s!==crypto.createHmac('sha256',SECRET).update(b).digest('base64url'))return null;const o=JSON.parse(Buffer.from(b,'base64url'));return o.exp>Date.now()?o:null}catch{return null}};
 const slugify=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'restaurant';
 const str=(v,n=200)=>String(v??'').trim().slice(0,n);
-const pub=r=>({slug:r.slug,name:r.name,tagline:r.tagline,phone:r.phone,address:r.address,logo:r.logo,offer:r.offer,reviewUrl:r.reviewUrl,menu:r.menu,accent:r.accent||'#f5b25a',accent2:r.accent2||'#e0452f',bg:r.bg||'#140b08'});
+const pub=r=>({slug:r.slug,name:r.name,tagline:r.tagline,phone:r.phone,address:r.address,logo:r.logo,offer:r.offer,reviewUrl:r.reviewUrl,menu:r.menu,hours:r.hours||'',currency:r.currency||'$',validDays:r.validDays||14,ordersOpen:r.ordersOpen!==false,accent:r.accent||'#f5b25a',accent2:r.accent2||'#e0452f',bg:r.bg||'#140b08'});
 const hits={};const limited=(ip,n)=>{const k=ip+n,t=Date.now();hits[k]=(hits[k]||[]).filter(x=>t-x<60000);hits[k].push(t);return hits[k].length>n};
 const body=req=>new Promise((res,rej)=>{let d='';req.on('data',c=>{d+=c;if(d.length>15e6){rej(new Error('Too large'));req.destroy()}});req.on('end',()=>{try{res(d?JSON.parse(d):{})}catch{rej(new Error('Bad JSON'))}})});
 const out=(res,c,o)=>{if(res.headersSent)return res.end();res.writeHead(c,{'Content-Type':'application/json'});res.end(JSON.stringify(o))};
@@ -31,9 +31,10 @@ const cleanMenu=m=>(Array.isArray(m)?m:[]).slice(0,300).map(i=>({name:str(i.name
 
 async function chat(r,messages){
   if(!KEY)throw Object.assign(new Error('AI is not configured (missing GROQ_API_KEY)'),{code:503});
-  const menu=r.menu.map(i=>`${i.name} | $${i.price} | ${i.category} | ${i.desc} | allergens/dietary: ${i.allergens||'not listed'}`).join('\n');
+  const menu=r.menu.map(i=>`${i.name} | ${r.currency||'$'}${i.price} | ${i.category} | ${i.desc} | allergens/dietary: ${i.allergens||'not listed'}`).join('\n');
   const sys=`You are the friendly AI menu assistant for "${r.name}". ${r.tagline||''}
 Answer ONLY from this menu. Never invent dishes, prices or allergen facts; if allergen info is not listed, say you are not sure and ask them to check with staff. Be brief (1-3 sentences). Suggest items by exact menu name.
+Opening hours: ${r.hours||'not listed'}
 MENU:\n${menu||'(menu not uploaded yet)'}
 Reply ONLY as JSON: {"reply":"text","items":["exact item names you recommend"]}`;
   const msgs=(Array.isArray(messages)?messages:[]).slice(-10).map(m=>({role:m.role==='assistant'?'assistant':'user',content:str(m.content,500)}));
@@ -49,6 +50,8 @@ if(!INDEX)console.error('WARNING: index.html not found. Upload it to a folder na
 const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://x'),p=u.pathname,ip=req.socket.remoteAddress;
   try{
+    const ST={'/el-logo.jpg':'image/jpeg','/favicon.png':'image/png'};
+    if(ST[p]){const f=path.join(__dirname,'public',p);if(fs.existsSync(f)){const d=fs.readFileSync(f);res.writeHead(200,{'Content-Type':ST[p],'Cache-Control':'public,max-age=86400'});return res.end(d)}}
     if(!p.startsWith('/api/')){if(!INDEX){res.writeHead(500,{'Content-Type':'text/plain'});return res.end('index.html not found on the server. In GitHub it must be at public/index.html')}const html=fs.readFileSync(INDEX);res.writeHead(200,{'Content-Type':'text/html'});return res.end(html)}
     const b=req.method==='GET'?{}:await body(req);
     const auth=()=>{const o=verify((req.headers.authorization||'').slice(7));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});return r};
@@ -73,9 +76,22 @@ const server=http.createServer(async(req,res)=>{
       for(const k of['name','tagline','phone','address','offer','reviewUrl'])if(k in b)r[k]=str(b[k],k==='reviewUrl'?300:120);
       if(!r.name)throw new Error('Name required');
       for(const k of['accent','accent2','bg'])if(typeof b[k]==='string'&&/^#[0-9a-fA-F]{6}$/.test(b[k]))r[k]=b[k];
+      if('hours' in b)r.hours=str(b.hours,200);
+      if('currency' in b)r.currency=str(b.currency,4)||'$';
+      if('validDays' in b)r.validDays=Math.min(90,Math.max(1,parseInt(b.validDays)||14));
+      if('ordersOpen' in b)r.ordersOpen=!!b.ordersOpen;
       if('logo' in b)r.logo=String(b.logo||'').startsWith('data:image/')&&b.logo.length<900000?b.logo:'';
       if('menu' in b)r.menu=cleanMenu(b.menu);
-      save();return out(res,200,{r:pub(r)});}
+      save();return out(res,200,{r:{...pub(r),email:r.email}});}
+    if(p==='/api/me/email'&&req.method==='POST'){const r=auth();if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
+      if(!checkPw(String(b.password||''),r.pw))throw new Error('Current password is wrong');const e=str(b.email).toLowerCase();
+      if(!/^\S+@\S+\.\S+$/.test(e))throw new Error('Enter a valid email');if(Object.values(db.restaurants).some(x=>x.email===e&&x.id!==r.id))throw new Error('Email already in use');
+      r.email=e;save();return out(res,200,{ok:true})}
+    if(p==='/api/me/password'&&req.method==='POST'){const r=auth();if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
+      if(!checkPw(String(b.current||''),r.pw))throw new Error('Current password is wrong');if(String(b.next||'').length<6)throw new Error('New password must be 6+ characters');
+      r.pw=hashPw(String(b.next));save();return out(res,200,{ok:true})}
+    if(p==='/api/me/delete'&&req.method==='POST'){const r=auth();if(!checkPw(String(b.password||''),r.pw))throw new Error('Password is wrong');
+      delete db.restaurants[r.id];for(const k of['customers','orders','reviews'])db[k]=db[k].filter(x=>x.rid!==r.id);save();return out(res,200,{ok:true})}
     if(p==='/api/me/data'){const r=auth();return out(res,200,{customers:db.customers.filter(c=>c.rid===r.id).reverse(),orders:db.orders.filter(o=>o.rid===r.id).reverse().slice(0,200),reviews:db.reviews.filter(x=>x.rid===r.id).reverse()})}
     if(p==='/api/me/redeem'&&req.method==='POST'){const r=auth();const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
       if(!c)throw new Error('Code not found');if(c.redeemed)throw new Error('Already redeemed');if(c.expires<Date.now())throw new Error('Code expired');
@@ -91,11 +107,12 @@ const server=http.createServer(async(req,res)=>{
         if(!name||phone.replace(/\D/g,'').length<7)throw new Error('Enter your name and a valid phone number');
         let c=db.customers.find(c=>c.rid===r.id&&c.phone===phone);
         if(!c){let code;do code=(name[0]+(name.split(' ')[1]||name)[0]).toUpperCase().replace(/[^A-Z]/g,'X')+'-'+crypto.randomBytes(3).toString('hex').slice(0,4).toUpperCase();while(db.customers.some(x=>x.code===code));
-          c={id:id(),rid:r.id,name,phone,email,birthday:str(b.birthday,20),code,points:0,redeemed:false,created:Date.now(),expires:Date.now()+14*864e5};db.customers.push(c);save()}
+          c={id:id(),rid:r.id,name,phone,email,birthday:str(b.birthday,20),code,points:0,redeemed:false,created:Date.now(),expires:Date.now()+(r.validDays||14)*864e5};db.customers.push(c);save()}
         return out(res,200,{code:c.code,name:c.name,expires:c.expires,redeemed:c.redeemed,points:c.points});
       }
       if(act==='chat'){if(limited(ip,30))throw Object.assign(new Error('Slow down a little'),{code:429});return out(res,200,await chat(r,b.messages))}
       if(act==='order'){
+        if(r.ordersOpen===false)throw new Error('Sorry, we are not taking orders right now');
         const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
         const items=(Array.isArray(b.items)?b.items:[]).map(i=>{const mi=r.menu.find(x=>x.name===i.name);return mi&&{name:mi.name,price:mi.price,qty:Math.min(20,Math.max(1,parseInt(i.qty)||1))}}).filter(Boolean);
         if(!items.length)throw new Error('Cart is empty');
