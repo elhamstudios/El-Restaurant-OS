@@ -91,6 +91,27 @@ const server=http.createServer(async(req,res)=>{
     const auth=()=>{const o=verify((req.headers.authorization||'').slice(7));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});return r};
     const actor=()=>{const o=verify((req.headers.authorization||'').slice(7));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});return{r,staff:null,role:'owner'}};
     const ownerOnly=()=>{const a=actor();if(a.role!=='owner')throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
+    if(p==='/api/founder/login'&&req.method==='POST'){
+      if(limited(ip,5))throw Object.assign(new Error('Too many attempts. Please wait a minute.'),{code:429});
+      const configured=process.env.FOUNDER_PASSWORD;
+      if(!configured)throw Object.assign(new Error('Founder access is not configured on the server'),{code:503});
+      const supplied=String(b.pin||''),a=Buffer.from(supplied),z=Buffer.from(configured);
+      if(!supplied||a.length!==z.length||!crypto.timingSafeEqual(a,z))throw Object.assign(new Error('Incorrect founder PIN'),{code:401});
+      return out(res,200,{token:sign({role:'founder',exp:Date.now()+12*3600e3})});
+    }
+    if(p==='/api/founder/overview'&&req.method==='GET'){
+      const token=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
+      const founder=verify(token);
+      if(!founder||founder.role!=='founder')throw Object.assign(new Error('Founder sign-in required'),{code:401});
+      const now=Date.now(),restaurants=Object.values(db.restaurants).map(r=>{
+        const status=String(r.subscriptionStatus||'trial').toLowerCase();
+        const trialEndsAt=Number(r.trialEndsAt||((r.created||now)+30*864e5));
+        const paid=status==='active'||status==='paid';
+        const inTrial=!paid&&status==='trial'&&trialEndsAt>now;
+        return {id:r.id,name:r.name||'Unnamed restaurant',slug:r.slug||'',email:r.email||'',countryCode:r.countryCode||'',created:r.created||null,subscriptionStatus:paid?'active':inTrial?'trial':'expired/inactive',trialEndsAt,monthlyPrice:r.monthlyPrice??null,currencyCode:r.currencyCode||''};
+      }).sort((a,b)=>(b.created||0)-(a.created||0));
+      return out(res,200,{stats:{total:restaurants.length,active:restaurants.filter(r=>r.subscriptionStatus==='active').length,trials:restaurants.filter(r=>r.subscriptionStatus==='trial').length,expired:restaurants.filter(r=>r.subscriptionStatus==='expired/inactive').length},restaurants});
+    }
     let m;
     if(p==='/api/signup'&&req.method==='POST'){
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
