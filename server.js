@@ -3,7 +3,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),crypto=require(
 const PORT=process.env.PORT||3000,KEY=process.env.GROQ_API_KEY,MODEL=process.env.GROQ_MODEL||'llama-3.3-70b-versatile';
 const DIR=process.env.DATA_DIR||path.join(__dirname,'data');
 const F=path.join(DIR,'db.json');
-let db={restaurants:{},customers:[],orders:[],reviews:[],deviceAccounts:{},staff:[],staffInvites:[],secret:crypto.randomBytes(32).toString('hex')};
+let db={restaurants:{},customers:[],orders:[],reviews:[],payments:[],deviceAccounts:{},staff:[],staffInvites:[],secret:crypto.randomBytes(32).toString('hex')};
 let SECRET=process.env.SECRET||'';
 // Storage: Supabase (free, persistent) when SUPABASE_URL + SUPABASE_KEY are set, otherwise a local file.
 const SBU=(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_KEY,SB=SBU&&SBK;
@@ -14,7 +14,7 @@ const save=()=>{if(SB)return void flush();fs.mkdirSync(DIR,{recursive:true});fs.
 async function init(){
   if(SB){const r=await fetch(SBU+'/rest/v1/store?id=eq.1&select=data',{headers:SH});if(!r.ok)throw new Error('Supabase load failed '+r.status+' '+await r.text());const j=await r.json();if(j[0]&&j[0].data)db={...db,...j[0].data}}
   else try{db={...db,...JSON.parse(fs.readFileSync(F,'utf8'))}}catch{}
-  db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];
+  db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];
   SECRET=SECRET||db.secret;save();
 }
 const id=()=>crypto.randomBytes(6).toString('hex');
@@ -110,7 +110,23 @@ const server=http.createServer(async(req,res)=>{
         const inTrial=!paid&&status==='trial'&&trialEndsAt>now;
         return {id:r.id,name:r.name||'Unnamed restaurant',slug:r.slug||'',email:r.email||'',countryCode:r.countryCode||'',created:r.created||null,subscriptionStatus:paid?'active':inTrial?'trial':'expired/inactive',trialEndsAt,monthlyPrice:r.monthlyPrice??null,currencyCode:r.currencyCode||''};
       }).sort((a,b)=>(b.created||0)-(a.created||0));
-      return out(res,200,{stats:{total:restaurants.length,active:restaurants.filter(r=>r.subscriptionStatus==='active').length,trials:restaurants.filter(r=>r.subscriptionStatus==='trial').length,expired:restaurants.filter(r=>r.subscriptionStatus==='expired/inactive').length},restaurants});
+      const payments=(Array.isArray(db.payments)?db.payments:[]).slice().sort((a,b)=>(b.receivedAt||0)-(a.receivedAt||0));
+      const revenue={};payments.forEach(p=>{const c=p.currencyCode||'UNKNOWN';revenue[c]=(revenue[c]||0)+Number(p.amount||0)});
+      return out(res,200,{stats:{total:restaurants.length,active:restaurants.filter(r=>r.subscriptionStatus==='active').length,trials:restaurants.filter(r=>r.subscriptionStatus==='trial').length,expired:restaurants.filter(r=>r.subscriptionStatus==='expired/inactive').length},restaurants,payments,revenue});
+    }
+    if(p==='/api/founder/payment'&&req.method==='POST'){
+      const token=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
+      const founder=verify(token);
+      if(!founder||founder.role!=='founder')throw Object.assign(new Error('Founder sign-in required'),{code:401});
+      const restaurantId=str(b.restaurantId,40),r=db.restaurants[restaurantId];
+      if(!r)throw Object.assign(new Error('Choose a valid restaurant'),{code:404});
+      const amount=Number(b.amount),reference=str(b.reference,100),note=str(b.note,240);
+      if(!Number.isFinite(amount)||amount<=0||amount>100000000)throw new Error('Enter a valid payment amount');
+      if(!reference)throw new Error('Enter the payment reference');
+      if(db.payments.some(x=>String(x.reference||'').toLowerCase()===reference.toLowerCase()))throw Object.assign(new Error('That payment reference has already been recorded'),{code:409});
+      const currencyCode=r.currencyCode||'USD';
+      const payment={id:id(),restaurantId:r.id,restaurantName:r.name||'Unnamed restaurant',email:r.email||'',amount:Number(amount.toFixed(2)),currencyCode,reference,note,receivedAt:Date.now()};
+      db.payments.push(payment);save();return out(res,200,{ok:true,payment});
     }
     let m;
     if(p==='/api/signup'&&req.method==='POST'){
