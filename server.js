@@ -89,7 +89,7 @@ const server=http.createServer(async(req,res)=>{
     if(!p.startsWith('/api/')){if(!INDEX){res.writeHead(500,{'Content-Type':'text/plain'});return res.end('index.html not found on the server. In GitHub it must be at public/index.html')}const html=fs.readFileSync(INDEX);res.writeHead(200,{'Content-Type':'text/html'});return res.end(html)}
     const b=req.method==='GET'?{}:await body(req);
     const auth=()=>{const o=verify((req.headers.authorization||'').slice(7));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});return r};
-    const actor=()=>{const o=verify((req.headers.authorization||'').slice(7));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});return{r,staff:null,role:'owner'}};
+    const actor=()=>{const o=verify((req.headers.authorization||'').slice(7));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});return{r,staff:null,role:'owner'}};
     const ownerOnly=()=>{const a=actor();if(a.role!=='owner')throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
     if(p==='/api/founder/login'&&req.method==='POST'){
       if(limited(ip,5))throw Object.assign(new Error('Too many attempts. Please wait a minute.'),{code:429});
@@ -105,14 +105,15 @@ const server=http.createServer(async(req,res)=>{
       if(!founder||founder.role!=='founder')throw Object.assign(new Error('Founder sign-in required'),{code:401});
       const now=Date.now(),restaurants=Object.values(db.restaurants).map(r=>{
         const status=String(r.subscriptionStatus||'trial').toLowerCase();
+        const deactivated=!!r.deactivatedAt;
         const trialEndsAt=Number(r.trialEndsAt||((r.created||now)+30*864e5));
         const paid=status==='active'||status==='paid';
         const inTrial=!paid&&status==='trial'&&trialEndsAt>now;
-        return {id:r.id,name:r.name||'Unnamed restaurant',slug:r.slug||'',email:r.email||'',countryCode:r.countryCode||'',created:r.created||null,subscriptionStatus:paid?'active':inTrial?'trial':'expired/inactive',trialEndsAt,monthlyPrice:r.monthlyPrice??null,currencyCode:r.currencyCode||''};
+        return {id:r.id,name:r.name||'Unnamed restaurant',slug:r.slug||'',email:r.email||'',countryCode:r.countryCode||'',created:r.created||null,subscriptionStatus:deactivated?'deactivated':paid?'active':inTrial?'trial':'expired/inactive',deactivated,trialEndsAt,monthlyPrice:r.monthlyPrice??null,currencyCode:r.currencyCode||''};
       }).sort((a,b)=>(b.created||0)-(a.created||0));
       const payments=(Array.isArray(db.payments)?db.payments:[]).slice().sort((a,b)=>(b.receivedAt||0)-(a.receivedAt||0));
       const revenue={};payments.forEach(p=>{const c=p.currencyCode||'UNKNOWN';revenue[c]=(revenue[c]||0)+Number(p.amount||0)});
-      return out(res,200,{stats:{total:restaurants.length,active:restaurants.filter(r=>r.subscriptionStatus==='active').length,trials:restaurants.filter(r=>r.subscriptionStatus==='trial').length,expired:restaurants.filter(r=>r.subscriptionStatus==='expired/inactive').length},restaurants,payments,revenue});
+      return out(res,200,{stats:{total:restaurants.length,active:restaurants.filter(r=>r.subscriptionStatus==='active').length,trials:restaurants.filter(r=>r.subscriptionStatus==='trial').length,expired:restaurants.filter(r=>r.subscriptionStatus==='expired/inactive').length,deactivated:restaurants.filter(r=>r.deactivated).length},restaurants,payments,revenue});
     }
     if(p==='/api/founder/payment'&&req.method==='POST'){
       const token=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
@@ -127,6 +128,17 @@ const server=http.createServer(async(req,res)=>{
       const currencyCode=r.currencyCode||'USD';
       const payment={id:id(),restaurantId:r.id,restaurantName:r.name||'Unnamed restaurant',email:r.email||'',amount:Number(amount.toFixed(2)),currencyCode,reference,note,receivedAt:Date.now()};
       db.payments.push(payment);save();return out(res,200,{ok:true,payment});
+    }
+    if(p==='/api/founder/restaurant-status'&&req.method==='POST'){
+      const token=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
+      const founder=verify(token);
+      if(!founder||founder.role!=='founder')throw Object.assign(new Error('Founder sign-in required'),{code:401});
+      const restaurantId=str(b.restaurantId,40),r=db.restaurants[restaurantId];
+      if(!r)throw Object.assign(new Error('Restaurant not found'),{code:404});
+      if(!['deactivate','activate'].includes(b.action))throw new Error('Choose deactivate or activate');
+      if(b.action==='deactivate'){r.deactivatedAt=r.deactivatedAt||Date.now();r.deactivatedBy='founder';}
+      else {delete r.deactivatedAt;delete r.deactivatedBy;}
+      save();return out(res,200,{ok:true,deactivated:!!r.deactivatedAt});
     }
     let m;
     if(p==='/api/signup'&&req.method==='POST'){
@@ -150,6 +162,7 @@ const server=http.createServer(async(req,res)=>{
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
       const r=Object.values(db.restaurants).find(r=>r.email===str(b.email).toLowerCase());
       if(!r||!checkPw(String(b.password||''),r.pw))throw new Error('Wrong email or password');
+      if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});
       if(!b.deviceId||String(b.deviceId).length<16||String(b.deviceId).length>120)throw new Error('This browser could not be verified. Please enable browser storage and try again.');
       if(deviceOwnerConflict(b.deviceId,r.id))throw new Error('This device is already associated with another owner account. Staff can still sign in using the staff sign-in page.');
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
@@ -161,6 +174,7 @@ const server=http.createServer(async(req,res)=>{
       const token=str(u.searchParams.get('token'),120),hash=crypto.createHash('sha256').update(token).digest('hex');
       const inv=db.staffInvites.find(x=>x.tokenHash===hash&&x.usedAt===null&&x.expires>Date.now());
       const r=inv&&db.restaurants[inv.rid];if(!inv||!r)throw Object.assign(new Error('This invitation is invalid, expired or already used'),{code:410});
+      if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account is deactivated. New staff cannot join.'),{code:403});
       return out(res,200,{name:inv.name,email:inv.email,role:inv.role,restaurant:r.name,owner:r.name,expires:inv.expires});
     }
     if(p==='/api/staff/accept'&&req.method==='POST'){
@@ -178,6 +192,7 @@ const server=http.createServer(async(req,res)=>{
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
       const email=str(b.email,100).toLowerCase(),s=db.staff.find(x=>x.email===email&&x.active!==false);
       if(!s||!checkPw(String(b.password||''),s.pw))throw new Error('Wrong email or password');
+      if(db.restaurants[s.rid]?.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});
       return out(res,200,{token:sign({staff:true,id:s.id,rid:s.rid,exp:Date.now()+30*864e5})});
     }
     if(p==='/api/team/me'&&req.method==='GET'){
