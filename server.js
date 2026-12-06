@@ -24,6 +24,8 @@ const sign=o=>{const b=Buffer.from(JSON.stringify(o)).toString('base64url');retu
 const verify=t=>{try{const[b,s]=t.split('.');if(s!==crypto.createHmac('sha256',SECRET).update(b).digest('base64url'))return null;const o=JSON.parse(Buffer.from(b,'base64url'));return o.exp>Date.now()?o:null}catch{return null}};
 const slugify=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'restaurant';
 const str=(v,n=200)=>String(v??'').trim().slice(0,n);
+const SA_MONTHLY_PRICE=Number(process.env.SA_MONTHLY_PRICE||299.99);
+const INTL_MONTHLY_PRICE=Number(process.env.INTL_MONTHLY_PRICE||29.99);
 const pub=r=>({slug:r.slug,name:r.name,tagline:r.tagline,phone:r.phone,address:r.address,logo:r.logo,offer:r.offer,reviewUrl:r.reviewUrl,menu:r.menu,hours:r.hours||'',currency:r.currency||'$',validDays:r.validDays||14,ordersOpen:r.ordersOpen!==false,accent:r.accent||'#f5b25a',accent2:r.accent2||'#e0452f',bg:r.bg||'#140b08'});
 const hits={};const limited=(ip,n)=>{const k=ip+n,t=Date.now();hits[k]=(hits[k]||[]).filter(x=>t-x<60000);hits[k].push(t);return hits[k].length>n};
 const body=req=>new Promise((res,rej)=>{let d='';req.on('data',c=>{d+=c;if(d.length>15e6){rej(new Error('Too large'));req.destroy()}});req.on('end',()=>{try{res(d?JSON.parse(d):{})}catch{rej(new Error('Bad JSON'))}})});
@@ -91,13 +93,15 @@ const server=http.createServer(async(req,res)=>{
     let m;
     if(p==='/api/signup'&&req.method==='POST'){
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
-      const email=str(b.email).toLowerCase(),name=str(b.name,60),pw=String(b.password||'');
+      const email=str(b.email).toLowerCase(),name=str(b.name,60),pw=String(b.password||''),country=str(b.country,2).toUpperCase();
       if(!/^\S+@\S+\.\S+$/.test(email)||!name||pw.length<6)throw new Error('Enter restaurant name, valid email and a password of 6+ characters');
+      if(!/^[A-Z]{2}$/.test(country))throw new Error('Please choose your country before creating your restaurant account');
       if(!b.deviceId||String(b.deviceId).length<16||String(b.deviceId).length>120)throw new Error('This browser could not be verified. Please enable browser storage and try again.');
       if(deviceOwnerConflict(b.deviceId,'new-owner'))throw new Error('This device has already been used for an owner account. Staff can still sign in using the staff sign-in page.');
       if(Object.values(db.restaurants).some(r=>r.email===email))throw new Error('Email already registered');
       let slug=slugify(name);while(Object.values(db.restaurants).some(r=>r.slug===slug))slug+='-'+id().slice(0,3);
-      const r={id:id(),slug,email,pw:hashPw(pw),name,tagline:'',phone:'',address:'',logo:'',offer:'Free Appetizer',reviewUrl:'',menu:[],created:Date.now()};
+      const trialStartedAt=Date.now(),isSouthAfrica=country==='ZA';
+      const r={id:id(),slug,email,pw:hashPw(pw),name,tagline:'',phone:'',address:'',logo:'',offer:'Free Appetizer',reviewUrl:'',menu:[],countryCode:country,currencyCode:isSouthAfrica?'ZAR':'USD',currencySymbol:isSouthAfrica?'R':'$',monthlyPrice:isSouthAfrica?SA_MONTHLY_PRICE:INTL_MONTHLY_PRICE,trialStartedAt,trialEndsAt:trialStartedAt+30*864e5,subscriptionStatus:'trial',created:trialStartedAt};
       db.restaurants[r.id]=r;
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
       save();
@@ -183,7 +187,7 @@ const server=http.createServer(async(req,res)=>{
       const r=ownerOnly(),s=db.staff.find(x=>x.id===str(b.id,40)&&x.rid===r.id);if(!s)throw Object.assign(new Error('Staff member not found'),{code:404});
       s.active=false;s.revokedAt=Date.now();save();return out(res,200,{ok:true});
     }
-    if(p==='/api/me'&&req.method==='GET'){const r=auth();return out(res,200,{r:{...pub(r),email:r.email}})}
+    if(p==='/api/me'&&req.method==='GET'){const r=auth();return out(res,200,{r:{...pub(r),email:r.email,subscription:{countryCode:r.countryCode||'ZA',currencyCode:r.currencyCode||'ZAR',currencySymbol:r.currencySymbol||'R',monthlyPrice:r.monthlyPrice??SA_MONTHLY_PRICE,trialStartedAt:r.trialStartedAt||r.created,trialEndsAt:r.trialEndsAt||r.created+30*864e5,status:r.subscriptionStatus||'trial'}}})}
     if(p==='/api/me'&&req.method==='PUT'){const r=auth();
       for(const k of['name','tagline','phone','address','offer','reviewUrl'])if(k in b)r[k]=str(b[k],k==='reviewUrl'?300:120);
       if(!r.name)throw new Error('Name required');
