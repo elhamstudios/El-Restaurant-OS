@@ -88,7 +88,7 @@ const server=http.createServer(async(req,res)=>{
     if(ST[p]){const f=[path.join(__dirname,'public',p),path.join(__dirname,p)].find(x=>fs.existsSync(x));if(f){const d=fs.readFileSync(f);res.writeHead(200,{'Content-Type':ST[p],'Cache-Control':'public,max-age=86400'});return res.end(d)}}
     if(!p.startsWith('/api/')){if(!INDEX){res.writeHead(500,{'Content-Type':'text/plain'});return res.end('index.html not found on the server. In GitHub it must be at public/index.html')}const html=fs.readFileSync(INDEX);res.writeHead(200,{'Content-Type':'text/html'});return res.end(html)}
     const b=req.method==='GET'?{}:await body(req);
-    const auth=()=>{const o=verify((req.headers.authorization||'').slice(7));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});return r};
+    const auth=()=>{const o=verify((req.headers.authorization||'').slice(7));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});return r};
     const actor=()=>{const o=verify((req.headers.authorization||'').slice(7));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});return{r,staff:null,role:'owner'}};
     const ownerOnly=()=>{const a=actor();if(a.role!=='owner')throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
     if(p==='/api/founder/login'&&req.method==='POST'){
@@ -270,6 +270,7 @@ const server=http.createServer(async(req,res)=>{
       if(o.status==='done'&&previous!=='done'&&o.referralReferrerId&&!o.referralRewardIssued){const referrer=db.customers.find(c=>c.id===o.referralReferrerId&&c.rid===r.id);if(referrer&&o.referralRewardSnapshot&&Number(o.referralRewardSnapshot.value)>0){if(!Array.isArray(referrer.referralRewards))referrer.referralRewards=[];referrer.referralRewards.push({id:id(),type:o.referralRewardSnapshot.type,value:o.referralRewardSnapshot.value,friendName:o.customer,orderId:o.id,createdAt:Date.now(),redeemedAt:null});o.referralRewardIssued=true;}}save();return out(res,200,{ok:true,referralRewardIssued:!!o.referralRewardIssued})}
     if((m=p.match(/^\/api\/r\/([\w-]+)(?:\/(\w+))?$/))){
       const r=Object.values(db.restaurants).find(r=>r.slug===m[1]);if(!r)throw Object.assign(new Error('Restaurant not found'),{code:404});
+      if(r.deactivatedAt)throw Object.assign(new Error('This restaurant is currently unavailable.'),{code:404});
       const act=m[2];
       if(!act&&req.method==='GET')return out(res,200,pub(r));
       if(act==='claim'){
