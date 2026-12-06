@@ -27,7 +27,7 @@ const str=(v,n=200)=>String(v??'').trim().slice(0,n);
 const SA_MONTHLY_PRICE=Number(process.env.SA_MONTHLY_PRICE||299.99);
 const INTL_MONTHLY_PRICE=Number(process.env.INTL_MONTHLY_PRICE||29.99);
 const VALID_COUNTRY_CODES=new Set('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' '));
-const pub=r=>({slug:r.slug,name:r.name,tagline:r.tagline,phone:r.phone,address:r.address,logo:r.logo,offer:r.offer,reviewUrl:r.reviewUrl,menu:r.menu,hours:r.hours||'',currency:r.currency||'$',validDays:r.validDays||14,ordersOpen:r.ordersOpen!==false,accent:r.accent||'#f5b25a',accent2:r.accent2||'#e0452f',bg:r.bg||'#140b08'});
+const pub=r=>({slug:r.slug,name:r.name,tagline:r.tagline,phone:r.phone,address:r.address,logo:r.logo,offer:r.offer,reviewUrl:r.reviewUrl,menu:r.menu,hours:r.hours||'',currency:r.currency||'$',validDays:r.validDays||14,ordersOpen:r.ordersOpen!==false,referralReward:{type:r.referralReward?.type==='percent'?'percent':'fixed',value:Math.max(0,Number(r.referralReward?.value)||0)},accent:r.accent||'#f5b25a',accent2:r.accent2||'#e0452f',bg:r.bg||'#140b08'});
 const hits={};const limited=(ip,n)=>{const k=ip+n,t=Date.now();hits[k]=(hits[k]||[]).filter(x=>t-x<60000);hits[k].push(t);return hits[k].length>n};
 const body=req=>new Promise((res,rej)=>{let d='';req.on('data',c=>{d+=c;if(d.length>15e6){rej(new Error('Too large'));req.destroy()}});req.on('end',()=>{try{res(d?JSON.parse(d):{})}catch{rej(new Error('Bad JSON'))}})});
 const out=(res,c,o)=>{if(res.headersSent)return res.end();res.writeHead(c,{'Content-Type':'application/json'});res.end(JSON.stringify(o))};
@@ -197,6 +197,7 @@ const server=http.createServer(async(req,res)=>{
       if('currency' in b)r.currency=str(b.currency,4)||'$';
       if('validDays' in b)r.validDays=Math.min(90,Math.max(1,parseInt(b.validDays)||14));
       if('ordersOpen' in b)r.ordersOpen=!!b.ordersOpen;
+      if('referralReward' in b&&b.referralReward&&typeof b.referralReward==='object'){const type=b.referralReward.type==='percent'?'percent':'fixed',value=Number(b.referralReward.value);if(Number.isFinite(value)&&value>=0&&value<=(type==='percent'?100:100000))r.referralReward={type,value:Math.round(value*100)/100};}
       if('logo' in b)r.logo=String(b.logo||'').startsWith('data:image/')&&b.logo.length<900000?b.logo:'';
       if('menu' in b)r.menu=cleanMenu(b.menu);
       save();return out(res,200,{r:{...pub(r),email:r.email}});}
