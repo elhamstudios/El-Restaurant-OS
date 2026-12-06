@@ -214,7 +214,7 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/api/me/redeem'&&req.method==='POST'){const r=auth();const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
       if(!c)throw new Error('Code not found');if(c.redeemed)throw new Error('Already redeemed');if(c.expires<Date.now())throw new Error('Code expired');
       c.redeemed=true;save();return out(res,200,{ok:true,name:c.name,offer:r.offer})}
-    if(p==='/api/me/order'&&req.method==='POST'){const r=auth();const o=db.orders.find(o=>o.id===b.id&&o.rid===r.id);if(!o)throw new Error('Not found');o.status=['new','preparing','done'].includes(b.status)?b.status:o.status;save();return out(res,200,{ok:true})}
+    if(p==='/api/me/order'&&req.method==='POST'){const r=auth();const o=db.orders.find(o=>o.id===b.id&&o.rid===r.id);if(!o)throw new Error('Not found');const previous=o.status;o.status=['new','preparing','done'].includes(b.status)?b.status:o.status;if(o.status==='done'&&previous!=='done'&&o.referralReferrerId&&!o.referralRewardIssued){const referrer=db.customers.find(c=>c.id===o.referralReferrerId&&c.rid===r.id);if(referrer&&o.referralRewardSnapshot&&Number(o.referralRewardSnapshot.value)>0){if(!Array.isArray(referrer.referralRewards))referrer.referralRewards=[];referrer.referralRewards.push({id:id(),type:o.referralRewardSnapshot.type,value:o.referralRewardSnapshot.value,friendName:o.customer,orderId:o.id,createdAt:Date.now(),redeemedAt:null});o.referralRewardIssued=true;}}save();return out(res,200,{ok:true,referralRewardIssued:!!o.referralRewardIssued})}
     if((m=p.match(/^\/api\/r\/([\w-]+)(?:\/(\w+))?$/))){
       const r=Object.values(db.restaurants).find(r=>r.slug===m[1]);if(!r)throw Object.assign(new Error('Restaurant not found'),{code:404});
       const act=m[2];
@@ -232,12 +232,18 @@ const server=http.createServer(async(req,res)=>{
       if(act==='order'){
         if(r.ordersOpen===false)throw new Error('Sorry, we are not taking orders right now');
         const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
+        const referralCode=str(b.referralCode,30).toUpperCase(),referrer=referralCode?db.customers.find(x=>x.rid===r.id&&x.code===referralCode):null;
         const items=(Array.isArray(b.items)?b.items:[]).map(i=>{const mi=r.menu.find(x=>x.name===i.name);return mi&&{name:mi.name,price:mi.price,qty:Math.min(20,Math.max(1,parseInt(i.qty)||1))}}).filter(Boolean);
         if(!items.length)throw new Error('Cart is empty');
         const guestPhone=str(b.phone,25).replace(/[^\d+]/g,'');if(guestPhone&&guestPhone.replace(/\D/g,'').length<7)throw new Error('Enter a valid phone number for order updates');
+        const buyerPhone=c?c.phone:guestPhone,phoneDigits=String(buyerPhone||'').replace(/\D/g,'');
+        if(referralCode){if(!referrer)throw new Error('That referral code is not valid');if(!buyerPhone||phoneDigits.length<7)throw new Error('Enter a valid phone number to use a referral code');if(referrer.id===(c&&c.id)||String(referrer.phone||'').replace(/\D/g,'')===phoneDigits)throw new Error('You cannot use your own referral code');if(db.orders.some(x=>x.rid===r.id&&String(x.phone||'').replace(/\D/g,'')===phoneDigits))throw new Error('Referral rewards are only available on a friend’s first order');if(!r.referralReward||Number(r.referralReward.value)<=0)throw new Error('This restaurant has not enabled referral rewards');}
+        const itemsTotal=+items.reduce((sum,i)=>sum+i.price*i.qty,0).toFixed(2);
+        let appliedReferralReward=null,discount=0;
+        if(c&&Array.isArray(c.referralRewards)){const reward=c.referralRewards.find(x=>!x.redeemedAt&&Number(x.value)>0);if(reward){discount=reward.type==='percent'?+(itemsTotal*Math.min(100,Number(reward.value))/100).toFixed(2):Math.min(itemsTotal,Number(reward.value));discount=+Math.max(0,discount).toFixed(2);if(discount>0){reward.redeemedAt=Date.now();reward.redeemedOrderId=id();appliedReferralReward={type:reward.type,value:reward.value,discount};}}}
         const receiptToken=crypto.randomBytes(32).toString('hex');
-        const o={id:id(),rid:r.id,customer:c?c.name:'Guest',phone:c?c.phone:guestPhone,code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,total:+items.reduce((s,i)=>s+i.price*i.qty,0).toFixed(2),status:'new',created:Date.now(),receiptTokenHash:crypto.createHash('sha256').update(receiptToken).digest('hex'),customerConfirmedAt:null};
-        db.orders.push(o);if(c)c.points+=50;save();return out(res,200,{ok:true,id:o.id,receiptToken,total:o.total,points:c?c.points:0});
+        const o={id:id(),rid:r.id,customer:c?c.name:'Guest',phone:buyerPhone||'',code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,subtotal:itemsTotal,discount,total:+(itemsTotal-discount).toFixed(2),appliedReferralReward,status:'new',created:Date.now(),receiptTokenHash:crypto.createHash('sha256').update(receiptToken).digest('hex'),customerConfirmedAt:null,referralReferrerId:referralCode?referrer.id:null,referralCode:referralCode||'',referralRewardSnapshot:referralCode?{type:r.referralReward.type==='percent'?'percent':'fixed',value:Number(r.referralReward.value)}:null,referralRewardIssued:false};
+        db.orders.push(o);if(c)c.points+=50;save();return out(res,200,{ok:true,id:o.id,receiptToken,total:o.total,subtotal:o.subtotal,discount:o.discount,appliedReferralReward,points:c?c.points:0});
       }
       if(act==='track'&&req.method==='GET'){
         const order=db.orders.find(x=>x.id===str(u.searchParams.get('order'),40)&&x.rid===r.id);
