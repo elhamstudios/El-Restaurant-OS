@@ -14,7 +14,7 @@ const save=()=>{if(SB)return void flush();fs.mkdirSync(DIR,{recursive:true});fs.
 async function init(){
   if(SB){const r=await fetch(SBU+'/rest/v1/store?id=eq.1&select=data',{headers:SH});if(!r.ok)throw new Error('Supabase load failed '+r.status+' '+await r.text());const j=await r.json();if(j[0]&&j[0].data)db={...db,...j[0].data}}
   else try{db={...db,...JSON.parse(fs.readFileSync(F,'utf8'))}}catch{}
-  db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];
+  db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];db.expenses=Array.isArray(db.expenses)?db.expenses:[];
   SECRET=SECRET||db.secret;save();
 }
 const id=()=>crypto.randomBytes(6).toString('hex');
@@ -261,7 +261,28 @@ const server=http.createServer(async(req,res)=>{
       if(!checkPw(String(b.current||''),r.pw))throw new Error('Current password is wrong');if(String(b.next||'').length<6)throw new Error('New password must be 6+ characters');
       r.pw=hashPw(String(b.next));save();return out(res,200,{ok:true})}
     if(p==='/api/me/delete'&&req.method==='POST'){const r=auth();if(!checkPw(String(b.password||''),r.pw))throw new Error('Password is wrong');
-      delete db.restaurants[r.id];for(const k of['customers','orders','reviews'])db[k]=db[k].filter(x=>x.rid!==r.id);save();return out(res,200,{ok:true})}
+      delete db.restaurants[r.id];for(const k of['customers','orders','reviews','expenses'])db[k]=db[k].filter(x=>x.rid!==r.id);save();return out(res,200,{ok:true})}
+    if(p==='/api/me/finance'&&req.method==='GET'){
+      const r=ownerOnly(),expenses=db.expenses.filter(x=>x.rid===r.id).slice().sort((a,b)=>(b.created||0)-(a.created||0));
+      const completed=db.orders.filter(o=>o.rid===r.id&&o.status==='done');
+      const income=completed.reduce((sum,o)=>sum+(Number(o.total)||0),0);
+      return out(res,200,{expenses,income:Number(income.toFixed(2)),completedOrders:completed.length});
+    }
+    if(p==='/api/me/expense'&&req.method==='POST'){
+      const r=ownerOnly(),categories=['Stock & ingredients','Staff wages','Rent','Electricity & water','Transport','Equipment & repairs','Marketing','Other'];
+      const category=str(b.category,60),description=str(b.description,160),paidTo=str(b.paidTo,100),amount=Number(b.amount),date=str(b.date,10);
+      if(!categories.includes(category))throw new Error('Choose a valid expense category');
+      if(!description)throw new Error('Describe what the money was used for');
+      if(!Number.isFinite(amount)||amount<=0||amount>100000000)throw new Error('Enter a valid amount');
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00')))throw new Error('Choose a valid expense date');
+      const expense={id:id(),rid:r.id,category,description,paidTo,amount:Number(amount.toFixed(2)),date,created:Date.now()};
+      db.expenses.push(expense);save();return out(res,200,{ok:true,expense});
+    }
+    if(p==='/api/me/expense/delete'&&req.method==='POST'){
+      const r=ownerOnly(),index=db.expenses.findIndex(x=>x.id===str(b.id,40)&&x.rid===r.id);
+      if(index<0)throw Object.assign(new Error('Expense record not found'),{code:404});
+      db.expenses.splice(index,1);save();return out(res,200,{ok:true});
+    }
     if(p==='/api/me/data'){const r=auth();return out(res,200,{customers:db.customers.filter(c=>c.rid===r.id).reverse(),orders:db.orders.filter(o=>o.rid===r.id).reverse().slice(0,200),reviews:db.reviews.filter(x=>x.rid===r.id).reverse()})}
     if(p==='/api/me/redeem'&&req.method==='POST'){const r=auth();const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
       if(!c)throw new Error('Code not found');if(c.redeemed)throw new Error('Already redeemed');if(c.expires<Date.now())throw new Error('Code expired');
