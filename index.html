@@ -87,7 +87,7 @@ function deviceId(){let d=localStorage.getItem('el_device_id');if(!d){d=crypto.r
 
 /* ---------- OWNER ---------- */
 let R=null,D={customers:[],orders:[],reviews:[],finance:{expenses:[],income:0,completedOrders:0}},tab='dashboard',poll;
-async function owner(){if(!T)return auth();try{R=(await api('/me')).r}catch{T='';localStorage.removeItem('el_tok');return auth()}document.body.className='';applyTheme(R);setBg(R.logo);dash();clearInterval(poll);poll=setInterval(()=>{if(['dashboard','orders','customers'].includes(tab))load(true)},10000)}
+async function owner(){if(!T)return auth();try{R=(await api('/me')).r}catch{T='';localStorage.removeItem('el_tok');return auth()}document.body.className='';applyTheme(R);setBg(R.logo);dash();clearInterval(poll);poll=setInterval(()=>{if(['dashboard','finance','orders','customers'].includes(tab))load(true)},10000)}
 const mix=(a,b,p)=>{const x=parseInt(a.slice(1),16),y=parseInt(b.slice(1),16),c=s=>Math.round((x>>s&255)*(1-p)+(y>>s&255)*p);return'#'+[16,8,0].map(s=>c(s).toString(16).padStart(2,'0')).join('')};
 const lum=h=>{const n=parseInt(h.slice(1),16),f=v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)};return .2126*f(n>>16)+.7152*f(n>>8&255)+.0722*f(n&255)};
 function applyTheme(t){t=t||{};const bg=t.bg||'#140b08',p=t.accent||'#f5b25a',p2=t.accent2||'#e0452f',L=lum(bg)>.45,st=document.body.style,W='#ffffff',K='#000000';
@@ -146,7 +146,7 @@ function pFinance(){
  <div class="card"><h3>Record money spent</h3><div class="m">Use this for ingredients, stock, staff wages, bills and everything else the restaurant pays for.</div>
  <form id="expense_form"><label>What was the money used for?</label><input id="ex_desc" maxlength="160" placeholder="e.g. 10 kg chicken, cooking oil, staff wages" required>
  <label>Expense category</label><select id="ex_category" required><option>Stock & ingredients</option><option>Staff wages</option><option>Rent</option><option>Electricity & water</option><option>Transport</option><option>Equipment & repairs</option><option>Marketing</option><option>Other</option></select>
- <label>Amount (${esc(R.currencySymbol||'R')})</label><input id="ex_amount" type="number" min="0.01" max="100000000" step="0.01" placeholder="0.00" required>
+ <label>Amount (${esc(R.currency||'$')})</label><input id="ex_amount" type="number" min="0.01" max="100000000" step="0.01" placeholder="0.00" required>
  <label>Paid to / staff member (optional)</label><input id="ex_paid" maxlength="100" placeholder="e.g. Thabo / Food supplier">
  <label>Date paid</label><input id="ex_date" type="date" value="${today}" required>
  <button class="w" type="submit">Save expense</button></form></div>
