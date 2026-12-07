@@ -146,8 +146,6 @@ const server=http.createServer(async(req,res)=>{
       const email=str(b.email).toLowerCase(),name=str(b.name,60),pw=String(b.password||''),country=str(b.country,2).toUpperCase();
       if(!/^\S+@\S+\.\S+$/.test(email)||!name||pw.length<6)throw new Error('Enter restaurant name, valid email and a password of 6+ characters');
       if(!VALID_COUNTRY_CODES.has(country))throw new Error('Please choose a valid country before creating your restaurant account');
-      if(!b.deviceId||String(b.deviceId).length<16||String(b.deviceId).length>120)throw new Error('This browser could not be verified. Please enable browser storage and try again.');
-      if(deviceOwnerConflict(b.deviceId,'new-owner'))throw new Error('This device has already been used for an owner account. Staff can still sign in using the staff sign-in page.');
       if(Object.values(db.restaurants).some(r=>r.email===email))throw new Error('Email already registered');
       let slug=slugify(name);while(Object.values(db.restaurants).some(r=>r.slug===slug))slug+='-'+id().slice(0,3);
       const trialStartedAt=Date.now(),isSouthAfrica=country==='ZA';
@@ -163,8 +161,6 @@ const server=http.createServer(async(req,res)=>{
       const r=Object.values(db.restaurants).find(r=>r.email===str(b.email).toLowerCase());
       if(!r||!checkPw(String(b.password||''),r.pw))throw new Error('Wrong email or password');
       if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});
-      if(!b.deviceId||String(b.deviceId).length<16||String(b.deviceId).length>120)throw new Error('This browser could not be verified. Please enable browser storage and try again.');
-      if(deviceOwnerConflict(b.deviceId,r.id))throw new Error('This device is already associated with another owner account. Staff can still sign in using the staff sign-in page.');
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
       save();
       await discordAlert('🔐 **Restaurant login**\nRestaurant: '+r.name+'\nDevice: '+info.device+'\nBrowser: '+info.browser+'\nRepeated device across accounts: '+(dev.repeat?'⚠️ YES':'No')+'\nAccounts seen on this browser: '+dev.count+'\nTime: '+new Date().toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}));
