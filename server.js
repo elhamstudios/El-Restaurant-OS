@@ -14,7 +14,7 @@ const save=()=>{if(SB)return void flush();fs.mkdirSync(DIR,{recursive:true});fs.
 async function init(){
   if(SB){const r=await fetch(SBU+'/rest/v1/store?id=eq.1&select=data',{headers:SH});if(!r.ok)throw new Error('Supabase load failed '+r.status+' '+await r.text());const j=await r.json();if(j[0]&&j[0].data)db={...db,...j[0].data}}
   else try{db={...db,...JSON.parse(fs.readFileSync(F,'utf8'))}}catch{}
-  db.passwordResets=Array.isArray(db.passwordResets)?db.passwordResets:[];db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];db.expenses=Array.isArray(db.expenses)?db.expenses:[];
+  db.passwordResets=Array.isArray(db.passwordResets)?db.passwordResets:[];db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];db.expenses=Array.isArray(db.expenses)?db.expenses:[];db.departments=Array.isArray(db.departments)?db.departments:[];db.positions=Array.isArray(db.positions)?db.positions:[];db.tasks=Array.isArray(db.tasks)?db.tasks:[];db.attendance=Array.isArray(db.attendance)?db.attendance:[];db.performanceReviews=Array.isArray(db.performanceReviews)?db.performanceReviews:[];db.messages=Array.isArray(db.messages)?db.messages:[];
   SECRET=SECRET||db.secret;save();
 }
 const id=()=>crypto.randomBytes(6).toString('hex');
@@ -102,6 +102,96 @@ const server=http.createServer(async(req,res)=>{
     const auth=()=>{const o=verify((req.headers.authorization||'').slice(7));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});if(!(p==='/api/me'&&req.method==='GET')&&!(p==='/api/me/delete'&&req.method==='POST'))requireSubscription(r);return r};
     const actor=()=>{const o=verify((req.headers.authorization||'').slice(7));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:null,role:'owner'}};
     const ownerOnly=()=>{const a=actor();if(a.role!=='owner')throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
+    // ELHAM_ORG_V1: owner-configured organisation, tasks, attendance, reviews and internal messages.
+    const orgCan=(a,key)=>a.role==='owner'||!!(a.staff&&(a.staff.permissions||db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id)?.permissions||{})[key]);
+    const orgSafeStaff=s=>({id:s.id,name:s.name,email:s.email,role:s.role,positionId:s.positionId||'',departmentId:s.departmentId||'',managerId:s.managerId||'',active:s.active!==false,permissions:s.permissions||{}});
+    if(p==='/api/org/overview'&&req.method==='GET'){
+      const a=actor(),rid=a.r.id,owner=a.role==='owner';
+      const staff=db.staff.filter(x=>x.rid===rid&&x.active!==false);
+      const visibleStaff=owner?staff:staff.filter(x=>x.id===a.staff.id||x.managerId===a.staff.id||(a.staff.departmentId&&x.departmentId===a.staff.departmentId&&orgCan(a,'viewDepartment')));
+      const visibleIds=new Set(visibleStaff.map(x=>x.id));
+      const tasks=db.tasks.filter(x=>x.rid===rid&&(owner||x.assignedTo===a.staff.id||x.createdBy===a.staff.id||orgCan(a,'manageTasks')));
+      const attendance=db.attendance.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||orgCan(a,'viewAttendance')));
+      const reviews=db.performanceReviews.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||orgCan(a,'reviewPerformance')));
+      const messages=db.messages.filter(x=>x.rid===rid&&(owner||x.fromId===a.staff.id||x.toId===a.staff.id||(x.departmentId&&x.departmentId===a.staff.departmentId)));
+      return out(res,200,{owner,me:owner?{id:rid,name:a.r.name,role:'owner'}:orgSafeStaff(a.staff),departments:db.departments.filter(x=>x.rid===rid),positions:db.positions.filter(x=>x.rid===rid),staff:visibleStaff.map(orgSafeStaff),tasks,attendance,reviews,messages});
+    }
+    if(p==='/api/org/department'&&req.method==='POST'){
+      const r=ownerOnly(),name=str(b.name,60);if(!name)throw new Error('Enter a department name');
+      if(db.departments.some(x=>x.rid===r.id&&x.name.toLowerCase()===name.toLowerCase()))throw new Error('That department already exists');
+      const d={id:id(),rid:r.id,name,created:Date.now()};db.departments.push(d);save();return out(res,200,{department:d});
+    }
+    if(p==='/api/org/position'&&req.method==='POST'){
+      const r=ownerOnly(),name=str(b.name,60),departmentId=str(b.departmentId,40);
+      if(!name)throw new Error('Enter a position title');
+      if(departmentId&&!db.departments.some(x=>x.id===departmentId&&x.rid===r.id))throw new Error('Choose a valid department');
+      const allowed=['manageTasks','viewDepartment','viewAttendance','reviewPerformance','sendAnnouncements','manageOrders','manageMenu','viewFinance','manageStock'];
+      const permissions={};allowed.forEach(k=>permissions[k]=!!(b.permissions&&b.permissions[k]));
+      const p0={id:id(),rid:r.id,name,departmentId,permissions,created:Date.now()};db.positions.push(p0);save();return out(res,200,{position:p0});
+    }
+    if(p==='/api/org/invite'&&req.method==='POST'){
+      const r=ownerOnly();if(limited(ip,20))throw Object.assign(new Error('Too many attempts'),{code:429});
+      const name=str(b.name,60),email=str(b.email,100).toLowerCase(),positionId=str(b.positionId,40),managerId=str(b.managerId,40);
+      const position=db.positions.find(x=>x.id===positionId&&x.rid===r.id);
+      if(!name||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!position)throw new Error('Enter a name, valid email and choose a position');
+      if(managerId&&!db.staff.some(x=>x.id===managerId&&x.rid===r.id&&x.active!==false))throw new Error('Choose a valid reporting manager');
+      if(db.staff.some(x=>x.email===email&&x.active!==false))throw new Error('This email already has an active staff account');
+      db.staffInvites=db.staffInvites.filter(i=>!(i.rid===r.id&&i.email===email&&i.usedAt===null));
+      const token=crypto.randomBytes(32).toString('hex'),invite={id:id(),rid:r.id,name,email,role:position.name,positionId,departmentId:position.departmentId||'',managerId,permissions:{...position.permissions},tokenHash:crypto.createHash('sha256').update(token).digest('hex'),created:Date.now(),expires:Date.now()+72*3600e3,usedAt:null};
+      db.staffInvites.push(invite);save();const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\\/$/,'');
+      return out(res,200,{ok:true,link:base+'/join?token='+token,expires:invite.expires});
+    }
+    if(p==='/api/org/staff/update'&&req.method==='POST'){
+      const r=ownerOnly(),s=db.staff.find(x=>x.id===str(b.id,40)&&x.rid===r.id);if(!s)throw Object.assign(new Error('Staff member not found'),{code:404});
+      const position=db.positions.find(x=>x.id===str(b.positionId,40)&&x.rid===r.id);
+      if(!position)throw new Error('Choose a valid position');
+      const managerId=str(b.managerId,40);if(managerId&&(managerId===s.id||!db.staff.some(x=>x.id===managerId&&x.rid===r.id&&x.active!==false)))throw new Error('Choose a valid reporting manager');
+      s.name=str(b.name,60)||s.name;s.role=position.name;s.positionId=position.id;s.departmentId=position.departmentId||'';s.managerId=managerId;s.permissions={...position.permissions};save();return out(res,200,{ok:true});
+    }
+    if(p==='/api/org/task'&&req.method==='POST'){
+      const a=actor();if(!orgCan(a,'manageTasks'))throw Object.assign(new Error('You do not have permission to assign tasks'),{code:403});
+      const title=str(b.title,120),description=str(b.description,600),assignedTo=str(b.assignedTo,40),priority=['low','normal','high','urgent'].includes(b.priority)?b.priority:'normal';
+      const target=db.staff.find(x=>x.id===assignedTo&&x.rid===a.r.id&&x.active!==false);if(!title||!target)throw new Error('Enter a task and choose an active employee');
+      if(a.role!=='owner'&&target.managerId!==a.staff.id)throw Object.assign(new Error('You can only assign tasks to your direct reports'),{code:403});
+      const task={id:id(),rid:a.r.id,title,description,assignedTo,createdBy:a.staff?.id||'owner',createdByName:a.staff?.name||a.r.name,status:'pending',priority,dueAt:Number(b.dueAt)||null,created:Date.now(),updated:Date.now()};
+      db.tasks.push(task);save();return out(res,200,{task});
+    }
+    if(p==='/api/org/task/update'&&req.method==='POST'){
+      const a=actor(),task=db.tasks.find(x=>x.id===str(b.id,40)&&x.rid===a.r.id);if(!task)throw Object.assign(new Error('Task not found'),{code:404});
+      const isAssignee=a.staff&&task.assignedTo===a.staff.id,canManage=orgCan(a,'manageTasks')&&(a.role==='owner'||task.createdBy===a.staff.id);
+      if(!isAssignee&&!canManage)throw Object.assign(new Error('You cannot update this task'),{code:403});
+      if(!['pending','in_progress','completed'].includes(b.status))throw new Error('Invalid task status');
+      task.status=b.status;task.updated=Date.now();if(b.status==='completed'){task.completedAt=Date.now();task.completedBy=a.staff?.id||'owner'}else{delete task.completedAt;delete task.completedBy}
+      save();return out(res,200,{task});
+    }
+    if(p==='/api/org/attendance'&&req.method==='POST'){
+      const a=actor();if(a.role==='owner')throw new Error('Employees must record their own attendance');
+      const action=b.action==='clock_out'?'clock_out':b.action==='clock_in'?'clock_in':'';
+      if(!action)throw new Error('Choose clock in or clock out');
+      let open=db.attendance.find(x=>x.rid===a.r.id&&x.staffId===a.staff.id&&!x.clockOut);
+      if(action==='clock_in'){if(open)throw new Error('You are already clocked in');open={id:id(),rid:a.r.id,staffId:a.staff.id,staffName:a.staff.name,clockIn:Date.now(),clockOut:null};db.attendance.push(open)}
+      else {if(!open)throw new Error('You are not currently clocked in');open.clockOut=Date.now()}
+      save();return out(res,200,{attendance:open});
+    }
+    if(p==='/api/org/review'&&req.method==='POST'){
+      const a=actor();if(!orgCan(a,'reviewPerformance'))throw Object.assign(new Error('You do not have permission to submit performance reviews'),{code:403});
+      const staffId=str(b.staffId,40),target=db.staff.find(x=>x.id===staffId&&x.rid===a.r.id&&x.active!==false);
+      if(!target)throw new Error('Choose an active employee');
+      if(a.role!=='owner'&&target.managerId!==a.staff.id)throw Object.assign(new Error('You can only review your direct reports'),{code:403});
+      const rating=Number(b.rating);if(!Number.isInteger(rating)||rating<1||rating>5)throw new Error('Choose a rating from 1 to 5');
+      const review={id:id(),rid:a.r.id,staffId,reviewerId:a.staff?.id||'owner',reviewerName:a.staff?.name||a.r.name,rating,notes:str(b.notes,1000),created:Date.now()};
+      db.performanceReviews.push(review);save();return out(res,200,{review});
+    }
+    if(p==='/api/org/message'&&req.method==='POST'){
+      const a=actor(),bodyText=str(b.text,1500),toId=str(b.toId,40),departmentId=str(b.departmentId,40),announcement=!!b.announcement;
+      if(!bodyText)throw new Error('Write a message first');
+      if(announcement&&a.role!=='owner'&&!orgCan(a,'sendAnnouncements'))throw Object.assign(new Error('You cannot send announcements'),{code:403});
+      if(toId&&!db.staff.some(x=>x.id===toId&&x.rid===a.r.id&&x.active!==false))throw new Error('Choose a valid recipient');
+      if(departmentId&&!db.departments.some(x=>x.id===departmentId&&x.rid===a.r.id))throw new Error('Choose a valid department');
+      const msg={id:id(),rid:a.r.id,fromId:a.staff?.id||'owner',fromName:a.staff?.name||a.r.name,toId,departmentId,text:bodyText,announcement,created:Date.now()};
+      db.messages.push(msg);save();return out(res,200,{message:msg});
+    }
+
     if(p==='/api/founder/login'&&req.method==='POST'){
       if(limited(ip,5))throw Object.assign(new Error('Too many attempts. Please wait a minute.'),{code:429});
       const configured=process.env.FOUNDER_PASSWORD;
@@ -225,7 +315,7 @@ const server=http.createServer(async(req,res)=>{
       const r=inv&&db.restaurants[inv.rid];if(!inv||!r)throw Object.assign(new Error('This invitation is invalid, expired or already used'),{code:410});
       if(pw.length<8)throw new Error('Password must be at least 8 characters');
       if(db.staff.some(s=>s.email===inv.email&&s.active!==false))throw new Error('An active staff account already uses this email');
-      const s={id:id(),rid:r.id,name:inv.name,email:inv.email,role:inv.role,pw:hashPw(pw),active:true,created:Date.now()};
+      const s={id:id(),rid:r.id,name:inv.name,email:inv.email,role:inv.role,positionId:inv.positionId||'',departmentId:inv.departmentId||'',managerId:inv.managerId||'',permissions:inv.permissions||{},pw:hashPw(pw),active:true,created:Date.now()};
       db.staff.push(s);inv.usedAt=Date.now();save();
       return out(res,200,{token:sign({staff:true,id:s.id,rid:r.id,exp:Date.now()+30*864e5})});
     }
@@ -259,7 +349,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(p==='/api/me/staff'&&req.method==='GET'){
       const r=ownerOnly();
-      return out(res,200,{staff:db.staff.filter(s=>s.rid===r.id).map(s=>({id:s.id,name:s.name,email:s.email,role:s.role,active:s.active!==false,created:s.created})),invites:db.staffInvites.filter(i=>i.rid===r.id&&i.usedAt===null&&i.expires>Date.now()).map(i=>({id:i.id,name:i.name,email:i.email,role:i.role,expires:i.expires}))});
+      return out(res,200,{staff:db.staff.filter(s=>s.rid===r.id).map(s=>({id:s.id,name:s.name,email:s.email,role:s.role,positionId:s.positionId||'',departmentId:s.departmentId||'',managerId:s.managerId||'',permissions:s.permissions||{},active:s.active!==false,created:s.created})),invites:db.staffInvites.filter(i=>i.rid===r.id&&i.usedAt===null&&i.expires>Date.now()).map(i=>({id:i.id,name:i.name,email:i.email,role:i.role,positionId:i.positionId||'',departmentId:i.departmentId||'',managerId:i.managerId||'',expires:i.expires}))});
     }
     if(p==='/api/me/staff/invite'&&req.method==='POST'){
       const r=ownerOnly();if(limited(ip,20))throw Object.assign(new Error('Too many attempts'),{code:429});
@@ -274,7 +364,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(p==='/api/me/staff/update'&&req.method==='POST'){
       const r=ownerOnly(),s=db.staff.find(x=>x.id===str(b.id,40)&&x.rid===r.id);if(!s)throw Object.assign(new Error('Staff member not found'),{code:404});
-      const name=str(b.name,60),role=str(b.role,20);if(!name||!['chef','reception'].includes(role))throw new Error('Enter a name and choose Chef or Reception');
+      const name=str(b.name,60),role=str(b.role,60);if(!name||!role)throw new Error('Enter a name and position');
       s.name=name;s.role=role;save();return out(res,200,{ok:true});
     }
     if(p==='/api/me/staff/remove'&&req.method==='POST'){
