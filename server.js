@@ -108,13 +108,28 @@ const server=http.createServer(async(req,res)=>{
     const orgSafeStaff=s=>({id:s.id,name:s.name,email:s.email,role:s.role,positionId:s.positionId||'',departmentId:s.departmentId||'',managerId:s.managerId||'',active:s.active!==false,permissions:s.permissions||{}});
     if(p==='/api/org/overview'&&req.method==='GET'){
       const a=actor(),rid=a.r.id,owner=a.role==='owner';
+      if(owner&&!db.departments.some(x=>x.rid===rid)&&!db.positions.some(x=>x.rid===rid)){
+        const defs=[
+          ['General Management',['General Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true,sendAnnouncements:true,manageOrders:true,manageMenu:true,manageStock:true}]],
+          ['Finance',['Finance Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true,viewFinance:true}],['Accountant',{viewFinance:true}]],
+          ['Operations',['Operations Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true,sendAnnouncements:true,manageOrders:true,manageStock:true}],['Restaurant Supervisor',{manageTasks:true,viewDepartment:true,manageOrders:true}]],
+          ['Kitchen',['Head Chef',{manageTasks:true,viewDepartment:true,manageOrders:true}],['Sous Chef',{manageOrders:true}],['Chef',{manageOrders:true}],['Kitchen Assistant',{manageOrders:true}]],
+          ['Human Resources',['HR Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true}],['HR Officer',{viewAttendance:true}]],
+          ['Marketing',['Marketing Manager',{manageTasks:true,viewDepartment:true}],['Marketing Assistant',{manageTasks:true}]],
+          ['Stock',['Stock Manager',{manageTasks:true,viewDepartment:true,manageStock:true}],['Storekeeper',{manageStock:true}]],
+          ['Front of House',['Receptionist',{manageOrders:true}],['Waiter',{manageOrders:true}]],
+          ['Cleaning',['Cleaning Supervisor',{manageTasks:true,viewDepartment:true}],['Cleaner',{}]]
+        ];
+        for(const def of defs){const d={id:id(),rid,name:def[0],created:Date.now()};db.departments.push(d);for(const item of def.slice(1)){db.positions.push({id:id(),rid,name:item[0],departmentId:d.id,permissions:item[1],created:Date.now()})}}
+        save();
+      }
       const staff=db.staff.filter(x=>x.rid===rid&&x.active!==false);
       const visibleStaff=owner?staff:staff.filter(x=>x.id===a.staff.id||x.managerId===a.staff.id||(a.staff.departmentId&&x.departmentId===a.staff.departmentId&&orgCan(a,'viewDepartment')));
       const visibleIds=new Set(visibleStaff.map(x=>x.id));
       const tasks=db.tasks.filter(x=>x.rid===rid&&(owner||x.assignedTo===a.staff.id||x.createdBy===a.staff.id||orgCan(a,'manageTasks')));
       const attendance=db.attendance.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||orgCan(a,'viewAttendance')));
       const reviews=db.performanceReviews.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||orgCan(a,'reviewPerformance')));
-      const messages=db.messages.filter(x=>x.rid===rid&&(owner||x.fromId===a.staff.id||x.toId===a.staff.id||(x.departmentId&&x.departmentId===a.staff.departmentId)));
+      const messages=db.messages.filter(x=>x.rid===rid&&(owner||x.fromId===a.staff.id||x.toId===a.staff.id||(x.announcement&&!x.departmentId&&!x.toId)||(x.departmentId&&x.departmentId===a.staff.departmentId)));
       return out(res,200,{owner,me:owner?{id:rid,name:a.r.name,role:'owner'}:orgSafeStaff(a.staff),departments:db.departments.filter(x=>x.rid===rid),positions:db.positions.filter(x=>x.rid===rid),staff:visibleStaff.map(orgSafeStaff),tasks,attendance,reviews,messages});
     }
     if(p==='/api/org/department'&&req.method==='POST'){
