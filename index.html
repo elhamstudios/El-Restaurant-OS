@@ -230,7 +230,7 @@ let teamProfile=null,teamOrders=[],teamPoll=null;
 function teamLoginScreen(){document.body.className='land';app.innerHTML=`<div class="card" style="margin-top:70px"><h2>Staff sign in</h2><div class="m">Sign in with the email and password you used when accepting your invitation.</div><label>Email</label><input id="tm_email" type="email" autocomplete="username"><label>Password</label><input id="tm_pw" type="password" autocomplete="current-password"><button class="w" onclick="run(teamLogin)">Sign in</button><p class="m c">Restaurant owners should use the owner dashboard.</p></div>`}
 async function teamLogin(){const r=await api('/team/login','POST',{email:V('tm_email'),password:V('tm_pw')});T=r.token;localStorage.el_team_tok=T;await team()}
 async function team(){clearInterval(teamPoll);T=localStorage.el_team_tok||'';if(!T){teamLoginScreen();return}
- try{teamProfile=await api('/team/me');await loadTeamOrders();renderTeam();teamPoll=setInterval(async()=>{await loadTeamOrders();renderTeam()},10000)}
+ try{teamProfile=await api('/team/me');if(!['chef','reception'].includes(teamProfile.staff.role)){location.replace('/organisation');return}await loadTeamOrders();renderTeam();teamPoll=setInterval(async()=>{await loadTeamOrders();renderTeam()},10000)}
  catch(e){localStorage.removeItem('el_team_tok');T='';teamLoginScreen();toast(e.message)}}
 async function loadTeamOrders(){const d=await api('/team/data');teamOrders=d.orders||[]}
 function renderTeam(){document.body.className='';const s=teamProfile.staff,r=teamProfile.restaurant,chef=s.role==='chef';
