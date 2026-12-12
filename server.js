@@ -104,8 +104,8 @@ const server=http.createServer(async(req,res)=>{
     const actor=()=>{const o=verify((req.headers.authorization||'').slice(7));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:null,role:'owner'}};
     const ownerOnly=()=>{const a=actor();if(a.role!=='owner')throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
     // ELHAM_ORG_V1: owner-configured organisation, tasks, attendance, reviews and internal messages.
-    const orgCan=(a,key)=>a.role==='owner'||!!(a.staff&&(a.staff.permissions||db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id)?.permissions||{})[key]);
-    const orgSafeStaff=s=>({id:s.id,name:s.name,email:s.email,role:s.role,positionId:s.positionId||'',departmentId:s.departmentId||'',managerId:s.managerId||'',active:s.active!==false,permissions:s.permissions||{}});
+    const orgCan=(a,key)=>{if(a.role==='owner')return true;if(!a.staff)return false;const position=db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id);const permissions=position?.permissions||a.staff.permissions||{};return !!permissions[key]};
+    const orgSafeStaff=(s,includeEmail=false)=>({id:s.id,name:s.name,...(includeEmail?{email:s.email}:{}),role:s.role,positionId:s.positionId||'',departmentId:s.departmentId||'',managerId:s.managerId||'',active:s.active!==false,permissions:s.permissions||{}});
     if(p==='/api/org/overview'&&req.method==='GET'){
       const a=actor(),rid=a.r.id,owner=a.role==='owner';
       if(owner&&!db.departments.some(x=>x.rid===rid)&&!db.positions.some(x=>x.rid===rid)){
@@ -130,7 +130,7 @@ const server=http.createServer(async(req,res)=>{
       const attendance=db.attendance.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||(orgCan(a,'viewAttendance')&&staff.some(st=>st.id===x.staffId&&st.managerId===a.staff.id))));
       const reviews=db.performanceReviews.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||(orgCan(a,'reviewPerformance')&&staff.some(st=>st.id===x.staffId&&st.managerId===a.staff.id))));
       const messages=db.messages.filter(x=>x.rid===rid&&(owner||x.fromId===a.staff.id||x.toId===a.staff.id||(x.announcement&&!x.departmentId&&!x.toId)||(x.departmentId&&x.departmentId===a.staff.departmentId)));
-      return out(res,200,{owner,me:owner?{id:rid,name:a.r.name,role:'owner'}:orgSafeStaff(a.staff),departments:db.departments.filter(x=>x.rid===rid),positions:db.positions.filter(x=>x.rid===rid),staff:visibleStaff.map(orgSafeStaff),tasks,attendance,reviews,messages});
+      return out(res,200,{owner,me:owner?{id:rid,name:a.r.name,role:'owner'}:orgSafeStaff(a.staff),departments:db.departments.filter(x=>x.rid===rid),positions:db.positions.filter(x=>x.rid===rid),staff:visibleStaff.map(s=>orgSafeStaff(s,owner)),tasks,attendance,reviews,messages});
     }
     if(p==='/api/org/department'&&req.method==='POST'){
       const r=ownerOnly(),name=str(b.name,60);if(!name)throw new Error('Enter a department name');
@@ -162,6 +162,7 @@ const server=http.createServer(async(req,res)=>{
       const position=db.positions.find(x=>x.id===str(b.positionId,40)&&x.rid===r.id);
       if(!position)throw new Error('Choose a valid position');
       const managerId=str(b.managerId,40);if(managerId&&(managerId===s.id||!db.staff.some(x=>x.id===managerId&&x.rid===r.id&&x.active!==false)))throw new Error('Choose a valid reporting manager');
+      let ancestor=managerId,steps=0;while(ancestor&&steps++<db.staff.length){if(ancestor===s.id)throw new Error('This reporting change would create a management loop');ancestor=db.staff.find(x=>x.id===ancestor&&x.rid===r.id)?.managerId||''}
       s.name=str(b.name,60)||s.name;s.role=position.name;s.positionId=position.id;s.departmentId=position.departmentId||'';s.managerId=managerId;s.permissions={...position.permissions};save();return out(res,200,{ok:true});
     }
     if(p==='/api/org/task'&&req.method==='POST'){
@@ -201,9 +202,12 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/api/org/message'&&req.method==='POST'){
       const a=actor(),bodyText=str(b.text,1500),toId=str(b.toId,40),departmentId=str(b.departmentId,40),announcement=!!b.announcement;
       if(!bodyText)throw new Error('Write a message first');
+      if(toId&&departmentId)throw new Error('Choose one recipient or one department, not both');
       if(announcement&&a.role!=='owner'&&!orgCan(a,'sendAnnouncements'))throw Object.assign(new Error('You cannot send announcements'),{code:403});
       if(toId&&!db.staff.some(x=>x.id===toId&&x.rid===a.r.id&&x.active!==false))throw new Error('Choose a valid recipient');
       if(departmentId&&!db.departments.some(x=>x.id===departmentId&&x.rid===a.r.id))throw new Error('Choose a valid department');
+      if(a.role!=='owner'&&departmentId&&departmentId!==a.staff.departmentId)throw Object.assign(new Error('You can only message your own department'),{code:403});
+      if(!toId&&!departmentId&&!announcement)throw new Error('Choose a direct recipient or department, or mark this as an announcement');
       const msg={id:id(),rid:a.r.id,fromId:a.staff?.id||'owner',fromName:a.staff?.name||a.r.name,toId,departmentId,text:bodyText,announcement,created:Date.now()};
       db.messages.push(msg);save();return out(res,200,{message:msg});
     }
