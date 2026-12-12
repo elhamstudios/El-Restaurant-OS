@@ -126,9 +126,9 @@ const server=http.createServer(async(req,res)=>{
       const staff=db.staff.filter(x=>x.rid===rid&&x.active!==false);
       const visibleStaff=owner?staff:staff.filter(x=>x.id===a.staff.id||x.managerId===a.staff.id||(a.staff.departmentId&&x.departmentId===a.staff.departmentId&&orgCan(a,'viewDepartment')));
       const visibleIds=new Set(visibleStaff.map(x=>x.id));
-      const tasks=db.tasks.filter(x=>x.rid===rid&&(owner||x.assignedTo===a.staff.id||x.createdBy===a.staff.id||orgCan(a,'manageTasks')));
-      const attendance=db.attendance.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||orgCan(a,'viewAttendance')));
-      const reviews=db.performanceReviews.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||orgCan(a,'reviewPerformance')));
+      const tasks=db.tasks.filter(x=>x.rid===rid&&(owner||x.assignedTo===a.staff.id||x.createdBy===a.staff.id||(orgCan(a,'manageTasks')&&staff.some(st=>st.id===x.assignedTo&&st.managerId===a.staff.id))));
+      const attendance=db.attendance.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||(orgCan(a,'viewAttendance')&&staff.some(st=>st.id===x.staffId&&st.managerId===a.staff.id))));
+      const reviews=db.performanceReviews.filter(x=>x.rid===rid&&(owner||x.staffId===a.staff.id||(orgCan(a,'reviewPerformance')&&staff.some(st=>st.id===x.staffId&&st.managerId===a.staff.id))));
       const messages=db.messages.filter(x=>x.rid===rid&&(owner||x.fromId===a.staff.id||x.toId===a.staff.id||(x.announcement&&!x.departmentId&&!x.toId)||(x.departmentId&&x.departmentId===a.staff.departmentId)));
       return out(res,200,{owner,me:owner?{id:rid,name:a.r.name,role:'owner'}:orgSafeStaff(a.staff),departments:db.departments.filter(x=>x.rid===rid),positions:db.positions.filter(x=>x.rid===rid),staff:visibleStaff.map(orgSafeStaff),tasks,attendance,reviews,messages});
     }
