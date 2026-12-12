@@ -137,7 +137,11 @@ const server=http.createServer(async(req,res)=>{
       if(!reference)throw new Error('Enter the payment reference');
       if(db.payments.some(x=>String(x.reference||'').toLowerCase()===reference.toLowerCase()))throw Object.assign(new Error('That payment reference has already been recorded'),{code:409});
       const currencyCode=r.currencyCode||'USD',expected=Number(r.monthlyPrice??(r.countryCode==='ZA'?SA_MONTHLY_PRICE:INTL_MONTHLY_PRICE));
-      if(Math.abs(amount-expected)>0.01)throw Object.assign(new Error('The recorded amount must match this restaurant’s monthly subscription price ('+(r.currencySymbol|| (currencyCode==='ZAR'?'R':'
+      const symbol=r.currencySymbol||(currencyCode==='ZAR'?"R":"$");
+      if(Math.abs(amount-expected)>0.01)throw Object.assign(new Error("The recorded amount must match this restaurant's monthly subscription price ("+symbol+expected.toFixed(2)+")."),{code:400});
+      const payment={id:id(),restaurantId:r.id,restaurantName:r.name||'Unnamed restaurant',email:r.email||'',amount:Number(amount.toFixed(2)),currencyCode,reference,note,receivedAt:Date.now()};
+      const now=Date.now(),currentEnd=Number(r.subscriptionEndsAt||0);r.subscriptionStatus='active';r.subscriptionStartedAt=now;r.subscriptionEndsAt=Math.max(now,currentEnd)+30*864e5;
+      db.payments.push(payment);save();return out(res,200,{ok:true,payment,subscriptionStatus:r.subscriptionStatus,subscriptionEndsAt:r.subscriptionEndsAt});
     }
     if(p==='/api/founder/restaurant-status'&&req.method==='POST'){
       const token=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
