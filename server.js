@@ -386,4 +386,4 @@ const server=http.createServer(async(req,res)=>{
     out(res,404,{error:'Not found'});
   }catch(e){out(res,e.code>=400?e.code:400,{error:e.message})}
 });
-init().then(()=>server.listen(PORT,()=>console.log('EL Restaurant OS on :'+PORT+(SB?' [Supabase storage]':' [local file storage]')+(KEY?'':'  (set GROQ_API_KEY to enable AI chat)')))).catch(e=>{console.error(e.message);
+init().then(()=>server.listen(PORT,()=>console.log('EL Restaurant OS on :'+PORT+(SB?' [Supabase storage]':' [local file storage]')+(KEY?'':'  (set GROQ_API_KEY to enable AI chat)')))).catch(e=>{console.error(e.message);process.exit(1)});
