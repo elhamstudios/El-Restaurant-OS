@@ -95,6 +95,7 @@ const server=http.createServer(async(req,res)=>{
   try{
     const ST={'/el-logo.jpg':'image/jpeg','/favicon.png':'image/png'};
     if(ST[p]){const f=[path.join(__dirname,'public',p),path.join(__dirname,p)].find(x=>fs.existsSync(x));if(f){const d=fs.readFileSync(f);res.writeHead(200,{'Content-Type':ST[p],'Cache-Control':'public,max-age=86400'});return res.end(d)}}
+    if(p==='/organisation'){const f=path.join(__dirname,'organisation.html');if(!fs.existsSync(f)){res.writeHead(404,{'Content-Type':'text/plain'});return res.end('Organisational Centre is not installed')}res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff'});return res.end(fs.readFileSync(f))}
     const legalPages={'/privacy':'privacy.html','/terms':'terms.html','/refunds':'refunds.html'};
     if(legalPages[p]){const f=path.join(__dirname,'legal',legalPages[p]);if(!fs.existsSync(f)){res.writeHead(404,{'Content-Type':'text/plain'});return res.end('Legal page not found')}res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff'});return res.end(fs.readFileSync(f))}
     if(!p.startsWith('/api/')){if(!INDEX){res.writeHead(500,{'Content-Type':'text/plain'});return res.end('index.html not found on the server. In GitHub it must be at public/index.html')}const html=fs.readFileSync(INDEX);res.writeHead(200,{'Content-Type':'text/html'});return res.end(html)}
@@ -133,12 +134,12 @@ const server=http.createServer(async(req,res)=>{
       const r=ownerOnly();if(limited(ip,20))throw Object.assign(new Error('Too many attempts'),{code:429});
       const name=str(b.name,60),email=str(b.email,100).toLowerCase(),positionId=str(b.positionId,40),managerId=str(b.managerId,40);
       const position=db.positions.find(x=>x.id===positionId&&x.rid===r.id);
-      if(!name||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!position)throw new Error('Enter a name, valid email and choose a position');
+      if(!name||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!position)throw new Error('Enter a name, valid email and choose a position');
       if(managerId&&!db.staff.some(x=>x.id===managerId&&x.rid===r.id&&x.active!==false))throw new Error('Choose a valid reporting manager');
       if(db.staff.some(x=>x.email===email&&x.active!==false))throw new Error('This email already has an active staff account');
       db.staffInvites=db.staffInvites.filter(i=>!(i.rid===r.id&&i.email===email&&i.usedAt===null));
       const token=crypto.randomBytes(32).toString('hex'),invite={id:id(),rid:r.id,name,email,role:position.name,positionId,departmentId:position.departmentId||'',managerId,permissions:{...position.permissions},tokenHash:crypto.createHash('sha256').update(token).digest('hex'),created:Date.now(),expires:Date.now()+72*3600e3,usedAt:null};
-      db.staffInvites.push(invite);save();const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\\/$/,'');
+      db.staffInvites.push(invite);save();const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\/$/,'');
       return out(res,200,{ok:true,link:base+'/join?token='+token,expires:invite.expires});
     }
     if(p==='/api/org/staff/update'&&req.method==='POST'){
