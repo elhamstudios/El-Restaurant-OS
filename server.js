@@ -161,13 +161,13 @@ const server=http.createServer(async(req,res)=>{
     if(!p.startsWith('/api/')){if(!INDEX){res.writeHead(500,{'Content-Type':'text/plain'});return res.end('index.html not found on the server. In GitHub it must be at public/index.html')}const html=fs.readFileSync(INDEX);res.writeHead(200,{'Content-Type':'text/html'});return res.end(html)}
     const b=req.method==='GET'?{}:await body(req);
     const auth=()=>{const o=verify((req.headers.authorization||'').replace(/^Bearer\s+/i,''));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(Number(o.pv||0)!==Number(r.tokenVersion||0))throw Object.assign(new Error('Your session has expired. Please sign in again.'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});if(!(p==='/api/me'&&req.method==='GET')&&!(p==='/api/me/delete'&&req.method==='POST'))requireSubscription(r);return r};
-    const actor=()=>{const o=verify((req.headers.authorization||'').replace(/^Bearer\s+/i,''));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(Number(o.pv||0)!==Number(r.tokenVersion||0))throw Object.assign(new Error('Your session has expired. Please sign in again.'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:null,role:'owner'}};
-    const ownerOnly=()=>{const a=actor();if(a.role!=='owner')throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
+    const actor=()=>{const o=verify((req.headers.authorization||'').replace(/^Bearer\s+/i,''));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:s,role:s.role,isOwner:false}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(Number(o.pv||0)!==Number(r.tokenVersion||0))throw Object.assign(new Error('Your session has expired. Please sign in again.'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:null,role:'owner',isOwner:true}};
+    const ownerOnly=()=>{const a=actor();if(!a.isOwner)throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
     // ELHAM_ORG_V1: owner-configured organisation, tasks, attendance, reviews and internal messages.
-    const orgCan=(a,key)=>{if(a.role==='owner')return true;if(!a.staff)return false;const position=db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id);const permissions=position?.permissions||a.staff.permissions||{};return !!permissions[key]};
+    const orgCan=(a,key)=>{if(a.isOwner)return true;if(!a.staff)return false;const position=db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id);const permissions=position?.permissions||a.staff.permissions||{};return !!permissions[key]};
     const orgSafeStaff=(s,includeEmail=false)=>({id:s.id,name:s.name,...(includeEmail?{email:s.email}:{}),role:s.role,positionId:s.positionId||'',departmentId:s.departmentId||'',managerId:s.managerId||'',active:s.active!==false,permissions:s.permissions||{}});
     if(p==='/api/org/overview'&&req.method==='GET'){
-      const a=actor(),rid=a.r.id,owner=a.role==='owner';
+      const a=actor(),rid=a.r.id,owner=a.isOwner;
       // Seed the complete built-in role catalogue idempotently. Existing custom
       // departments, positions and permission edits are never overwritten.
       if(owner){
@@ -288,20 +288,20 @@ const server=http.createServer(async(req,res)=>{
       const a=actor();if(!orgCan(a,'manageTasks'))throw Object.assign(new Error('You do not have permission to assign tasks'),{code:403});
       const title=str(b.title,120),description=str(b.description,600),assignedTo=str(b.assignedTo,40),priority=['low','normal','high','urgent'].includes(b.priority)?b.priority:'normal';
       const target=db.staff.find(x=>x.id===assignedTo&&x.rid===a.r.id&&x.active!==false);if(!title||!target)throw new Error('Enter a task and choose an active employee');
-      if(a.role!=='owner'&&target.managerId!==a.staff.id)throw Object.assign(new Error('You can only assign tasks to your direct reports'),{code:403});
+      if(!a.isOwner&&target.managerId!==a.staff.id)throw Object.assign(new Error('You can only assign tasks to your direct reports'),{code:403});
       const task={id:id(),rid:a.r.id,title,description,assignedTo,createdBy:a.staff?.id||'owner',createdByName:a.staff?.name||a.r.name,status:'pending',priority,dueAt:Number(b.dueAt)||null,created:Date.now(),updated:Date.now()};
       db.tasks.push(task);await save();return out(res,200,{task});
     }
     if(p==='/api/org/task/update'&&req.method==='POST'){
       const a=actor(),task=db.tasks.find(x=>x.id===str(b.id,40)&&x.rid===a.r.id);if(!task)throw Object.assign(new Error('Task not found'),{code:404});
-      const isAssignee=a.staff&&task.assignedTo===a.staff.id,canManage=orgCan(a,'manageTasks')&&(a.role==='owner'||task.createdBy===a.staff.id);
+      const isAssignee=a.staff&&task.assignedTo===a.staff.id,canManage=orgCan(a,'manageTasks')&&(a.isOwner||task.createdBy===a.staff.id);
       if(!isAssignee&&!canManage)throw Object.assign(new Error('You cannot update this task'),{code:403});
       if(!['pending','in_progress','completed'].includes(b.status))throw new Error('Invalid task status');
       task.status=b.status;task.updated=Date.now();if(b.status==='completed'){task.completedAt=Date.now();task.completedBy=a.staff?.id||'owner'}else{delete task.completedAt;delete task.completedBy}
       await save();return out(res,200,{task});
     }
     if(p==='/api/org/attendance'&&req.method==='POST'){
-      const a=actor();if(a.role==='owner')throw new Error('Employees must record their own attendance');
+      const a=actor();if(a.isOwner)throw new Error('Employees must record their own attendance');
       const action=b.action==='clock_out'?'clock_out':b.action==='clock_in'?'clock_in':'';
       if(!action)throw new Error('Choose clock in or clock out');
       let open=db.attendance.find(x=>x.rid===a.r.id&&x.staffId===a.staff.id&&!x.clockOut);
@@ -313,7 +313,7 @@ const server=http.createServer(async(req,res)=>{
       const a=actor();if(!orgCan(a,'reviewPerformance'))throw Object.assign(new Error('You do not have permission to submit performance reviews'),{code:403});
       const staffId=str(b.staffId,40),target=db.staff.find(x=>x.id===staffId&&x.rid===a.r.id&&x.active!==false);
       if(!target)throw new Error('Choose an active employee');
-      if(a.role!=='owner'&&target.managerId!==a.staff.id)throw Object.assign(new Error('You can only review your direct reports'),{code:403});
+      if(!a.isOwner&&target.managerId!==a.staff.id)throw Object.assign(new Error('You can only review your direct reports'),{code:403});
       const rating=Number(b.rating);if(!Number.isInteger(rating)||rating<1||rating>5)throw new Error('Choose a rating from 1 to 5');
       const review={id:id(),rid:a.r.id,staffId,reviewerId:a.staff?.id||'owner',reviewerName:a.staff?.name||a.r.name,rating,notes:str(b.notes,1000),created:Date.now()};
       db.performanceReviews.push(review);await save();return out(res,200,{review});
@@ -322,10 +322,10 @@ const server=http.createServer(async(req,res)=>{
       const a=actor(),bodyText=str(b.text,1500),toId=str(b.toId,40),departmentId=str(b.departmentId,40),announcement=!!b.announcement;
       if(!bodyText)throw new Error('Write a message first');
       if(toId&&departmentId)throw new Error('Choose one recipient or one department, not both');
-      if(announcement&&a.role!=='owner'&&!orgCan(a,'sendAnnouncements'))throw Object.assign(new Error('You cannot send announcements'),{code:403});
+      if(announcement&&!a.isOwner&&!orgCan(a,'sendAnnouncements'))throw Object.assign(new Error('You cannot send announcements'),{code:403});
       if(toId&&!db.staff.some(x=>x.id===toId&&x.rid===a.r.id&&x.active!==false))throw new Error('Choose a valid recipient');
       if(departmentId&&!db.departments.some(x=>x.id===departmentId&&x.rid===a.r.id))throw new Error('Choose a valid department');
-      if(a.role!=='owner'&&departmentId&&departmentId!==a.staff.departmentId)throw Object.assign(new Error('You can only message your own department'),{code:403});
+      if(!a.isOwner&&departmentId&&departmentId!==a.staff.departmentId)throw Object.assign(new Error('You can only message your own department'),{code:403});
       if(!toId&&!departmentId&&!announcement)throw new Error('Choose a direct recipient or department, or mark this as an announcement');
       const msg={id:id(),rid:a.r.id,fromId:a.staff?.id||'owner',fromName:a.staff?.name||a.r.name,toId,departmentId,text:bodyText,announcement,created:Date.now()};
       db.messages.push(msg);await save();return out(res,200,{message:msg});
@@ -486,11 +486,11 @@ const server=http.createServer(async(req,res)=>{
       return out(res,200,{token:sign({staff:true,id:s.id,rid:s.rid,exp:Date.now()+30*864e5})});
     }
     if(p==='/api/team/me'&&req.method==='GET'){
-      const a=actor();if(a.role==='owner')throw Object.assign(new Error('This is a staff-only page'),{code:403});
+      const a=actor();if(a.isOwner)throw Object.assign(new Error('This is a staff-only page'),{code:403});
       return out(res,200,{staff:{id:a.staff.id,name:a.staff.name,email:a.staff.email,role:a.role,positionId:a.staff.positionId||'',departmentId:a.staff.departmentId||'',permissions:db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id)?.permissions||a.staff.permissions||{}},restaurant:{name:a.r.name,logo:a.r.logo,currency:a.r.currency||'$'}});
     }
     if(p==='/api/team/data'&&req.method==='GET'){
-      const a=actor();if(a.role==='owner')throw Object.assign(new Error('This is a staff-only page'),{code:403});
+      const a=actor();if(a.isOwner)throw Object.assign(new Error('This is a staff-only page'),{code:403});
       if(!orgCan(a,'manageOrders')&&!orgCan(a,'manageKitchen')&&a.role!=='chef'&&a.role!=='reception')throw Object.assign(new Error('Your position does not have order access'),{code:403});
       const orders=db.orders.filter(o=>o.rid===a.r.id).reverse().slice(0,150).map(o=>({id:o.id,customer:a.role==='reception'?o.customer:'',phone:a.role==='reception'?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,preparedBy:o.preparedBy||'',preparedAt:o.preparedAt||null,created:o.created}));
       return out(res,200,{orders});
