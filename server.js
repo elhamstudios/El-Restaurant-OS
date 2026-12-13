@@ -8,14 +8,36 @@ let SECRET=process.env.SECRET||'';
 // Storage: Supabase (free, persistent) when SUPABASE_URL + SUPABASE_KEY are set, otherwise a local file.
 const SBU=(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_KEY,SB=SBU&&SBK;
 const SH={apikey:SBK,Authorization:'Bearer '+SBK,'Content-Type':'application/json'};
-let saving=false,dirty=false;
-async function flush(){if(saving){dirty=true;return}saving=true;try{do{dirty=false;const r=await fetch(SBU+'/rest/v1/store',{method:'POST',headers:{...SH,Prefer:'resolution=merge-duplicates'},body:JSON.stringify({id:1,data:db})});if(!r.ok)console.error('Supabase save failed',r.status,await r.text())}while(dirty)}catch(e){console.error('Supabase save error',e.message)}finally{saving=false}}
-const save=()=>{if(SB)return void flush();fs.mkdirSync(DIR,{recursive:true});fs.writeFileSync(F+'.tmp',JSON.stringify(db));fs.renameSync(F+'.tmp',F)};
+// Queue database writes so concurrent requests cannot silently overwrite one another.
+let saveQueue=Promise.resolve();
+const save=()=>{
+  if(!SB){
+    fs.mkdirSync(DIR,{recursive:true});
+    fs.writeFileSync(F+'.tmp',JSON.stringify(db));
+    fs.renameSync(F+'.tmp',F);
+    return Promise.resolve();
+  }
+  // Capture this request's state now; each queued write is checked before success is returned.
+  const snapshot=JSON.stringify(db);
+  const operation=saveQueue.catch(()=>{}).then(async()=>{
+    const response=await fetch(SBU+'/rest/v1/store',{
+      method:'POST',
+      headers:{...SH,Prefer:'resolution=merge-duplicates'},
+      body:JSON.stringify({id:1,data:JSON.parse(snapshot)})
+    });
+    if(!response.ok){
+      const detail=await response.text().catch(()=> '');
+      throw new Error('Supabase save failed ('+response.status+')'+(detail?': '+detail:''));
+    }
+  });
+  saveQueue=operation;
+  return operation;
+};
 async function init(){
   if(SB){const r=await fetch(SBU+'/rest/v1/store?id=eq.1&select=data',{headers:SH});if(!r.ok)throw new Error('Supabase load failed '+r.status+' '+await r.text());const j=await r.json();if(j[0]&&j[0].data)db={...db,...j[0].data}}
   else try{db={...db,...JSON.parse(fs.readFileSync(F,'utf8'))}}catch{}
   db.passwordResets=Array.isArray(db.passwordResets)?db.passwordResets:[];db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];db.expenses=Array.isArray(db.expenses)?db.expenses:[];db.departments=Array.isArray(db.departments)?db.departments:[];db.positions=Array.isArray(db.positions)?db.positions:[];db.tasks=Array.isArray(db.tasks)?db.tasks:[];db.attendance=Array.isArray(db.attendance)?db.attendance:[];db.performanceReviews=Array.isArray(db.performanceReviews)?db.performanceReviews:[];db.messages=Array.isArray(db.messages)?db.messages:[];db.inventory=Array.isArray(db.inventory)?db.inventory:[];
-  SECRET=SECRET||db.secret;save();
+  SECRET=SECRET||db.secret;await save();
 }
 const id=()=>crypto.randomBytes(6).toString('hex');
 const hashPw=(p,s=crypto.randomBytes(16).toString('hex'))=>s+':'+crypto.scryptSync(p,s,32).toString('hex');
@@ -181,7 +203,7 @@ const server=http.createServer(async(req,res)=>{
             if(!exists){db.positions.push({id:id(),rid,name:item[0],departmentId:d.id,permissions:item[1],created:Date.now()});catalogueChanged=true}
           }
         }
-        if(catalogueChanged)save();
+        if(catalogueChanged)await save();
       }
       const staff=db.staff.filter(x=>x.rid===rid&&x.active!==false);
       const visibleStaff=owner?staff:staff.filter(x=>x.id===a.staff.id||x.managerId===a.staff.id||(a.staff.departmentId&&x.departmentId===a.staff.departmentId&&orgCan(a,'viewDepartment')));
@@ -195,7 +217,7 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/api/org/department'&&req.method==='POST'){
       const r=ownerOnly(),name=str(b.name,60);if(!name)throw new Error('Enter a department name');
       if(db.departments.some(x=>x.rid===r.id&&x.name.toLowerCase()===name.toLowerCase()))throw new Error('That department already exists');
-      const d={id:id(),rid:r.id,name,created:Date.now()};db.departments.push(d);save();return out(res,200,{department:d});
+      const d={id:id(),rid:r.id,name,created:Date.now()};db.departments.push(d);await save();return out(res,200,{department:d});
     }
     if(p==='/api/org/position'&&req.method==='POST'){
       const r=ownerOnly(),name=str(b.name,60),departmentId=str(b.departmentId,40);
@@ -203,7 +225,7 @@ const server=http.createServer(async(req,res)=>{
       if(departmentId&&!db.departments.some(x=>x.id===departmentId&&x.rid===r.id))throw new Error('Choose a valid department');
       const allowed=['manageTasks','viewDepartment','viewAttendance','reviewPerformance','sendAnnouncements','manageOrders','manageKitchen','manageMenu','viewFinance','manageFinance','manageStock'];
       const permissions={};allowed.forEach(k=>permissions[k]=!!(b.permissions&&b.permissions[k]));
-      const p0={id:id(),rid:r.id,name,departmentId,permissions,created:Date.now()};db.positions.push(p0);save();return out(res,200,{position:p0});
+      const p0={id:id(),rid:r.id,name,departmentId,permissions,created:Date.now()};db.positions.push(p0);await save();return out(res,200,{position:p0});
     }
     if(p==='/api/org/invite'&&req.method==='POST'){
       const r=ownerOnly();if(limited(ip,20))throw Object.assign(new Error('Too many attempts'),{code:429});
@@ -214,7 +236,7 @@ const server=http.createServer(async(req,res)=>{
       if(db.staff.some(x=>x.email===email&&x.active!==false))throw new Error('This email already has an active staff account');
       db.staffInvites=db.staffInvites.filter(i=>!(i.rid===r.id&&i.email===email&&i.usedAt===null));
       const token=crypto.randomBytes(32).toString('hex'),invite={id:id(),rid:r.id,name,email,role:position.name,positionId,departmentId:position.departmentId||'',managerId,permissions:{...position.permissions},tokenHash:crypto.createHash('sha256').update(token).digest('hex'),created:Date.now(),expires:Date.now()+72*3600e3,usedAt:null};
-      db.staffInvites.push(invite);save();const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\/$/,'');
+      db.staffInvites.push(invite);await save();const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\/$/,'');
       return out(res,200,{ok:true,link:base+'/join?token='+token,expires:invite.expires});
     }
     if(p==='/api/org/staff/update'&&req.method==='POST'){
@@ -223,7 +245,7 @@ const server=http.createServer(async(req,res)=>{
       if(!position)throw new Error('Choose a valid position');
       const managerId=str(b.managerId,40);if(managerId&&(managerId===s.id||!db.staff.some(x=>x.id===managerId&&x.rid===r.id&&x.active!==false)))throw new Error('Choose a valid reporting manager');
       let ancestor=managerId,steps=0;while(ancestor&&steps++<db.staff.length){if(ancestor===s.id)throw new Error('This reporting change would create a management loop');ancestor=db.staff.find(x=>x.id===ancestor&&x.rid===r.id)?.managerId||''}
-      s.name=str(b.name,60)||s.name;s.role=position.name;s.positionId=position.id;s.departmentId=position.departmentId||'';s.managerId=managerId;s.permissions={...position.permissions};save();return out(res,200,{ok:true});
+      s.name=str(b.name,60)||s.name;s.role=position.name;s.positionId=position.id;s.departmentId=position.departmentId||'';s.managerId=managerId;s.permissions={...position.permissions};await save();return out(res,200,{ok:true});
     }
     if(p==='/api/org/task'&&req.method==='POST'){
       const a=actor();if(!orgCan(a,'manageTasks'))throw Object.assign(new Error('You do not have permission to assign tasks'),{code:403});
@@ -231,7 +253,7 @@ const server=http.createServer(async(req,res)=>{
       const target=db.staff.find(x=>x.id===assignedTo&&x.rid===a.r.id&&x.active!==false);if(!title||!target)throw new Error('Enter a task and choose an active employee');
       if(a.role!=='owner'&&target.managerId!==a.staff.id)throw Object.assign(new Error('You can only assign tasks to your direct reports'),{code:403});
       const task={id:id(),rid:a.r.id,title,description,assignedTo,createdBy:a.staff?.id||'owner',createdByName:a.staff?.name||a.r.name,status:'pending',priority,dueAt:Number(b.dueAt)||null,created:Date.now(),updated:Date.now()};
-      db.tasks.push(task);save();return out(res,200,{task});
+      db.tasks.push(task);await save();return out(res,200,{task});
     }
     if(p==='/api/org/task/update'&&req.method==='POST'){
       const a=actor(),task=db.tasks.find(x=>x.id===str(b.id,40)&&x.rid===a.r.id);if(!task)throw Object.assign(new Error('Task not found'),{code:404});
@@ -239,7 +261,7 @@ const server=http.createServer(async(req,res)=>{
       if(!isAssignee&&!canManage)throw Object.assign(new Error('You cannot update this task'),{code:403});
       if(!['pending','in_progress','completed'].includes(b.status))throw new Error('Invalid task status');
       task.status=b.status;task.updated=Date.now();if(b.status==='completed'){task.completedAt=Date.now();task.completedBy=a.staff?.id||'owner'}else{delete task.completedAt;delete task.completedBy}
-      save();return out(res,200,{task});
+      await save();return out(res,200,{task});
     }
     if(p==='/api/org/attendance'&&req.method==='POST'){
       const a=actor();if(a.role==='owner')throw new Error('Employees must record their own attendance');
@@ -248,7 +270,7 @@ const server=http.createServer(async(req,res)=>{
       let open=db.attendance.find(x=>x.rid===a.r.id&&x.staffId===a.staff.id&&!x.clockOut);
       if(action==='clock_in'){if(open)throw new Error('You are already clocked in');open={id:id(),rid:a.r.id,staffId:a.staff.id,staffName:a.staff.name,clockIn:Date.now(),clockOut:null};db.attendance.push(open)}
       else {if(!open)throw new Error('You are not currently clocked in');open.clockOut=Date.now()}
-      save();return out(res,200,{attendance:open});
+      await save();return out(res,200,{attendance:open});
     }
     if(p==='/api/org/review'&&req.method==='POST'){
       const a=actor();if(!orgCan(a,'reviewPerformance'))throw Object.assign(new Error('You do not have permission to submit performance reviews'),{code:403});
@@ -257,7 +279,7 @@ const server=http.createServer(async(req,res)=>{
       if(a.role!=='owner'&&target.managerId!==a.staff.id)throw Object.assign(new Error('You can only review your direct reports'),{code:403});
       const rating=Number(b.rating);if(!Number.isInteger(rating)||rating<1||rating>5)throw new Error('Choose a rating from 1 to 5');
       const review={id:id(),rid:a.r.id,staffId,reviewerId:a.staff?.id||'owner',reviewerName:a.staff?.name||a.r.name,rating,notes:str(b.notes,1000),created:Date.now()};
-      db.performanceReviews.push(review);save();return out(res,200,{review});
+      db.performanceReviews.push(review);await save();return out(res,200,{review});
     }
     if(p==='/api/org/message'&&req.method==='POST'){
       const a=actor(),bodyText=str(b.text,1500),toId=str(b.toId,40),departmentId=str(b.departmentId,40),announcement=!!b.announcement;
@@ -269,7 +291,7 @@ const server=http.createServer(async(req,res)=>{
       if(a.role!=='owner'&&departmentId&&departmentId!==a.staff.departmentId)throw Object.assign(new Error('You can only message your own department'),{code:403});
       if(!toId&&!departmentId&&!announcement)throw new Error('Choose a direct recipient or department, or mark this as an announcement');
       const msg={id:id(),rid:a.r.id,fromId:a.staff?.id||'owner',fromName:a.staff?.name||a.r.name,toId,departmentId,text:bodyText,announcement,created:Date.now()};
-      db.messages.push(msg);save();return out(res,200,{message:msg});
+      db.messages.push(msg);await save();return out(res,200,{message:msg});
     }
 
     // ELHAM_ROLE_WORKSPACE_V1: permission-scoped employee dashboards.
@@ -287,22 +309,22 @@ const server=http.createServer(async(req,res)=>{
       const category=str(b.category,60),description=str(b.description,160),paidTo=str(b.paidTo,100),amount=Number(b.amount),date=str(b.date,10);
       if(!categories.includes(category)||!description||!Number.isFinite(amount)||amount<=0||amount>100000000||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error('Enter a valid expense');
       const expense={id:id(),rid:a.r.id,category,description,paidTo,amount:Number(amount.toFixed(2)),date,created:Date.now(),recordedBy:a.staff.name};
-      db.expenses.push(expense);save();return out(res,200,{ok:true,expense});
+      db.expenses.push(expense);await save();return out(res,200,{ok:true,expense});
     }
     if(p==='/api/workspace/menu'&&req.method==='POST'){
       const a=actor();if(!a.staff||!orgCan(a,'manageMenu'))throw Object.assign(new Error('You do not have permission to manage the menu'),{code:403});
-      if(!Array.isArray(b.menu))throw new Error('Menu must be a list');a.r.menu=cleanMenu(b.menu);save();return out(res,200,{ok:true,menu:a.r.menu});
+      if(!Array.isArray(b.menu))throw new Error('Menu must be a list');a.r.menu=cleanMenu(b.menu);await save();return out(res,200,{ok:true,menu:a.r.menu});
     }
     if(p==='/api/workspace/stock'&&req.method==='POST'){
       const a=actor();if(!a.staff||!orgCan(a,'manageStock'))throw Object.assign(new Error('You do not have permission to manage stock'),{code:403});
       const name=str(b.name,100),unit=str(b.unit,24)||'units',quantity=Number(b.quantity),minimum=Number(b.minimum)||0;
       if(!name||!Number.isFinite(quantity)||quantity<0||!Number.isFinite(minimum)||minimum<0)throw new Error('Enter a valid stock item and quantity');
-      if(b.id){const item=db.inventory.find(x=>x.id===str(b.id,40)&&x.rid===a.r.id);if(!item)throw Object.assign(new Error('Stock item not found'),{code:404});item.name=name;item.unit=unit;item.quantity=quantity;item.minimum=minimum;item.updated=Date.now();save();return out(res,200,{item});}
-      const item={id:id(),rid:a.r.id,name,unit,quantity,minimum,created:Date.now()};db.inventory.push(item);save();return out(res,200,{item});
+      if(b.id){const item=db.inventory.find(x=>x.id===str(b.id,40)&&x.rid===a.r.id);if(!item)throw Object.assign(new Error('Stock item not found'),{code:404});item.name=name;item.unit=unit;item.quantity=quantity;item.minimum=minimum;item.updated=Date.now();await save();return out(res,200,{item});}
+      const item={id:id(),rid:a.r.id,name,unit,quantity,minimum,created:Date.now()};db.inventory.push(item);await save();return out(res,200,{item});
     }
     if(p==='/api/workspace/stock/delete'&&req.method==='POST'){
       const a=actor();if(!orgCan(a,'manageStock'))throw Object.assign(new Error('You do not have permission to manage stock'),{code:403});
-      const i=db.inventory.findIndex(x=>x.id===str(b.id,40)&&x.rid===a.r.id);if(i<0)throw Object.assign(new Error('Stock item not found'),{code:404});db.inventory.splice(i,1);save();return out(res,200,{ok:true});
+      const i=db.inventory.findIndex(x=>x.id===str(b.id,40)&&x.rid===a.r.id);if(i<0)throw Object.assign(new Error('Stock item not found'),{code:404});db.inventory.splice(i,1);await save();return out(res,200,{ok:true});
     }
     if(p==='/api/founder/login'&&req.method==='POST'){
       if(limited(ip,5))throw Object.assign(new Error('Too many attempts. Please wait a minute.'),{code:429});
@@ -343,7 +365,7 @@ const server=http.createServer(async(req,res)=>{
       if(Math.abs(amount-expected)>0.01)throw Object.assign(new Error("The recorded amount must match this restaurant's monthly subscription price ("+symbol+expected.toFixed(2)+")."),{code:400});
       const payment={id:id(),restaurantId:r.id,restaurantName:r.name||'Unnamed restaurant',email:r.email||'',amount:Number(amount.toFixed(2)),currencyCode,reference,note,receivedAt:Date.now()};
       const now=Date.now(),currentEnd=Number(r.subscriptionEndsAt||0);r.subscriptionStatus='active';r.subscriptionStartedAt=now;r.subscriptionEndsAt=Math.max(now,currentEnd)+30*864e5;
-      db.payments.push(payment);save();return out(res,200,{ok:true,payment,subscriptionStatus:r.subscriptionStatus,subscriptionEndsAt:r.subscriptionEndsAt});
+      db.payments.push(payment);await save();return out(res,200,{ok:true,payment,subscriptionStatus:r.subscriptionStatus,subscriptionEndsAt:r.subscriptionEndsAt});
     }
     if(p==='/api/founder/restaurant-status'&&req.method==='POST'){
       const token=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
@@ -354,7 +376,7 @@ const server=http.createServer(async(req,res)=>{
       if(!['deactivate','activate'].includes(b.action))throw new Error('Choose deactivate or activate');
       if(b.action==='deactivate'){r.deactivatedAt=r.deactivatedAt||Date.now();r.deactivatedBy='founder';}
       else {delete r.deactivatedAt;delete r.deactivatedBy;}
-      save();return out(res,200,{ok:true,deactivated:!!r.deactivatedAt});
+      await save();return out(res,200,{ok:true,deactivated:!!r.deactivatedAt});
     }
     let m;
     if(p==='/api/signup'&&req.method==='POST'){
@@ -368,7 +390,7 @@ const server=http.createServer(async(req,res)=>{
       const r={id:id(),slug,email,pw:hashPw(pw),recoveryPinHash:hashPw(pin),name,tagline:'',phone:'',address:'',logo:'',offer:'Free Appetizer',reviewUrl:'',menu:[],countryCode:country,currencyCode:isSouthAfrica?'ZAR':'USD',currencySymbol:isSouthAfrica?'R':'$',monthlyPrice:isSouthAfrica?SA_MONTHLY_PRICE:INTL_MONTHLY_PRICE,trialStartedAt,trialEndsAt:trialStartedAt+30*864e5,subscriptionStatus:'trial',created:trialStartedAt};
       db.restaurants[r.id]=r;
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
-      save();
+      await save();
       await discordAlert('🆕 **New restaurant registered**\nRestaurant: '+r.name+'\nDevice: '+info.device+'\nBrowser: '+info.browser+'\nRepeated device across accounts: '+(dev.repeat?'⚠️ YES':'No')+'\nAccounts seen on this browser: '+dev.count);
       return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
     }
@@ -378,7 +400,7 @@ const server=http.createServer(async(req,res)=>{
       if(!r||!checkPw(String(b.password||''),r.pw))throw new Error('Wrong email or password');
       if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
-      save();
+      await save();
       await discordAlert('🔐 **Restaurant login**\nRestaurant: '+r.name+'\nDevice: '+info.device+'\nBrowser: '+info.browser+'\nRepeated device across accounts: '+(dev.repeat?'⚠️ YES':'No')+'\nAccounts seen on this browser: '+dev.count+'\nTime: '+new Date().toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}));
       return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
     }
@@ -388,7 +410,7 @@ const server=http.createServer(async(req,res)=>{
       if(!checkPw(current,r.pw))throw Object.assign(new Error('Your current password is incorrect.'),{code:401});
       if(!/^\d{8}$/.test(pin))throw new Error('Your recovery PIN must contain exactly 8 digits.');
       if(pin!==confirm)throw new Error('The recovery PINs do not match.');
-      r.recoveryPinHash=hashPw(pin);save();return out(res,200,{ok:true,message:'Recovery PIN saved securely.'});
+      r.recoveryPinHash=hashPw(pin);await save();return out(res,200,{ok:true,message:'Recovery PIN saved securely.'});
     }
     if(p==='/api/password/reset'&&req.method==='POST'){
       if(limited(ip,8))throw Object.assign(new Error('Too many attempts. Please wait a minute and try again.'),{code:429});
@@ -398,7 +420,7 @@ const server=http.createServer(async(req,res)=>{
       if(pw!==confirm)throw new Error('The passwords do not match.');
       const r=Object.values(db.restaurants).find(x=>x.email===email);
       if(!r||r.deactivatedAt||!r.recoveryPinHash||!checkPw(pin,r.recoveryPinHash))throw Object.assign(new Error('The email or recovery PIN is incorrect, or a recovery PIN has not been set.'),{code:400});
-      r.pw=hashPw(pw);db.passwordResets=db.passwordResets.filter(x=>x.rid!==r.id);save();
+      r.pw=hashPw(pw);db.passwordResets=db.passwordResets.filter(x=>x.rid!==r.id);await save();
       return out(res,200,{ok:true});
     }
     if(p==='/api/staff/invite'&&req.method==='GET'){
@@ -416,7 +438,7 @@ const server=http.createServer(async(req,res)=>{
       if(pw.length<8)throw new Error('Password must be at least 8 characters');
       if(db.staff.some(s=>s.email===inv.email&&s.active!==false))throw new Error('An active staff account already uses this email');
       const s={id:id(),rid:r.id,name:inv.name,email:inv.email,role:inv.role,positionId:inv.positionId||'',departmentId:inv.departmentId||'',managerId:inv.managerId||'',permissions:inv.permissions||{},pw:hashPw(pw),active:true,created:Date.now()};
-      db.staff.push(s);inv.usedAt=Date.now();save();
+      db.staff.push(s);inv.usedAt=Date.now();await save();
       return out(res,200,{token:sign({staff:true,id:s.id,rid:r.id,exp:Date.now()+30*864e5})});
     }
     if(p==='/api/team/login'&&req.method==='POST'){
@@ -440,13 +462,13 @@ const server=http.createServer(async(req,res)=>{
       const a=actor();if(a.role!=='chef'&&!orgCan(a,'manageKitchen'))throw Object.assign(new Error('Your position does not have kitchen preparation access'),{code:403});
       const o=db.orders.find(x=>x.id===b.id&&x.rid===a.r.id);if(!o)throw Object.assign(new Error('Order not found'),{code:404});
       const index=Number(b.itemIndex);if(!Number.isInteger(index)||index<0||index>=o.items.length)throw new Error('Dish not found');
-      const item=o.items[index];item.preparedBy=a.staff.name;item.preparedById=a.staff.id;item.preparedAt=Date.now();save();return out(res,200,{ok:true});
+      const item=o.items[index];item.preparedBy=a.staff.name;item.preparedById=a.staff.id;item.preparedAt=Date.now();await save();return out(res,200,{ok:true});
     }
     if(p==='/api/team/order'&&req.method==='POST'){
       const a=actor();if(a.role!=='chef'&&!orgCan(a,'manageKitchen'))throw Object.assign(new Error('Your position does not have kitchen order access'),{code:403});
       const o=db.orders.find(x=>x.id===b.id&&x.rid===a.r.id);if(!o)throw Object.assign(new Error('Order not found'),{code:404});
       if(!['new','preparing','done'].includes(b.status))throw new Error('Invalid order status');
-      o.status=b.status;o.updated=Date.now();o.updatedBy=a.staff.name;if(b.status==='done'){o.preparedBy=a.staff.name;o.preparedById=a.staff.id;o.preparedAt=Date.now();}save();return out(res,200,{ok:true});
+      o.status=b.status;o.updated=Date.now();o.updatedBy=a.staff.name;if(b.status==='done'){o.preparedBy=a.staff.name;o.preparedById=a.staff.id;o.preparedAt=Date.now();}await save();return out(res,200,{ok:true});
     }
     if(p==='/api/me/staff'&&req.method==='GET'){
       const r=ownerOnly();
@@ -459,18 +481,18 @@ const server=http.createServer(async(req,res)=>{
       if(db.staff.some(s=>s.email===email&&s.active!==false))throw new Error('This email already has an active staff account');
       db.staffInvites=db.staffInvites.filter(i=>!(i.rid===r.id&&i.email===email&&i.usedAt===null));
       const token=crypto.randomBytes(32).toString('hex'),invite={id:id(),rid:r.id,name,email,role,tokenHash:crypto.createHash('sha256').update(token).digest('hex'),created:Date.now(),expires:Date.now()+72*3600e3,usedAt:null};
-      db.staffInvites.push(invite);save();
+      db.staffInvites.push(invite);await save();
       const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\/$/,'');
       return out(res,200,{ok:true,link:base+'/join?token='+token,expires:invite.expires});
     }
     if(p==='/api/me/staff/update'&&req.method==='POST'){
       const r=ownerOnly(),s=db.staff.find(x=>x.id===str(b.id,40)&&x.rid===r.id);if(!s)throw Object.assign(new Error('Staff member not found'),{code:404});
       const name=str(b.name,60),role=str(b.role,60);if(!name||!role)throw new Error('Enter a name and position');
-      s.name=name;s.role=role;save();return out(res,200,{ok:true});
+      s.name=name;s.role=role;await save();return out(res,200,{ok:true});
     }
     if(p==='/api/me/staff/remove'&&req.method==='POST'){
       const r=ownerOnly(),s=db.staff.find(x=>x.id===str(b.id,40)&&x.rid===r.id);if(!s)throw Object.assign(new Error('Staff member not found'),{code:404});
-      s.active=false;s.revokedAt=Date.now();save();return out(res,200,{ok:true});
+      s.active=false;s.revokedAt=Date.now();await save();return out(res,200,{ok:true});
     }
     if(p==='/api/me'&&req.method==='GET'){const r=auth(),sub=subscriptionState(r);return out(res,200,{r:{...pub(r),email:r.email,subscription:{countryCode:r.countryCode||'ZA',currencyCode:r.currencyCode||'ZAR',currencySymbol:r.currencySymbol||'R',monthlyPrice:r.monthlyPrice??SA_MONTHLY_PRICE,trialStartedAt:r.trialStartedAt||r.created,trialEndsAt:sub.trialEndsAt,subscriptionEndsAt:r.subscriptionEndsAt||null,endsAt:sub.endsAt,status:sub.status}}})}
     if(p==='/api/me'&&req.method==='PUT'){const r=auth();
@@ -484,16 +506,16 @@ const server=http.createServer(async(req,res)=>{
       if('referralReward' in b&&b.referralReward&&typeof b.referralReward==='object'){const type=b.referralReward.type==='percent'?'percent':'fixed',value=Number(b.referralReward.value);if(Number.isFinite(value)&&value>=0&&value<=(type==='percent'?100:100000))r.referralReward={type,value:Math.round(value*100)/100};}
       if('logo' in b)r.logo=String(b.logo||'').startsWith('data:image/')&&b.logo.length<900000?b.logo:'';
       if('menu' in b)r.menu=cleanMenu(b.menu);
-      save();return out(res,200,{r:{...pub(r),email:r.email}});}
+      await save();return out(res,200,{r:{...pub(r),email:r.email}});}
     if(p==='/api/me/email'&&req.method==='POST'){const r=auth();if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
       if(!checkPw(String(b.password||''),r.pw))throw new Error('Current password is wrong');const e=str(b.email).toLowerCase();
       if(!/^\S+@\S+\.\S+$/.test(e))throw new Error('Enter a valid email');if(Object.values(db.restaurants).some(x=>x.email===e&&x.id!==r.id))throw new Error('Email already in use');
-      r.email=e;save();return out(res,200,{ok:true})}
+      r.email=e;await save();return out(res,200,{ok:true})}
     if(p==='/api/me/password'&&req.method==='POST'){const r=auth();if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
       if(!checkPw(String(b.current||''),r.pw))throw new Error('Current password is wrong');if(String(b.next||'').length<6)throw new Error('New password must be 6+ characters');
-      r.pw=hashPw(String(b.next));save();return out(res,200,{ok:true})}
+      r.pw=hashPw(String(b.next));await save();return out(res,200,{ok:true})}
     if(p==='/api/me/delete'&&req.method==='POST'){const r=auth();if(!checkPw(String(b.password||''),r.pw))throw new Error('Password is wrong');
-      delete db.restaurants[r.id];for(const k of['customers','orders','reviews','expenses'])db[k]=db[k].filter(x=>x.rid!==r.id);save();return out(res,200,{ok:true})}
+      delete db.restaurants[r.id];for(const k of['customers','orders','reviews','expenses'])db[k]=db[k].filter(x=>x.rid!==r.id);await save();return out(res,200,{ok:true})}
     if(p==='/api/me/finance'&&req.method==='GET'){
       const r=ownerOnly(),expenses=db.expenses.filter(x=>x.rid===r.id).slice().sort((a,b)=>(b.created||0)-(a.created||0));
       const completed=db.orders.filter(o=>o.rid===r.id&&o.status==='done');
@@ -508,19 +530,19 @@ const server=http.createServer(async(req,res)=>{
       if(!Number.isFinite(amount)||amount<=0||amount>100000000)throw new Error('Enter a valid amount');
       if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00')))throw new Error('Choose a valid expense date');
       const expense={id:id(),rid:r.id,category,description,paidTo,amount:Number(amount.toFixed(2)),date,created:Date.now()};
-      db.expenses.push(expense);save();return out(res,200,{ok:true,expense});
+      db.expenses.push(expense);await save();return out(res,200,{ok:true,expense});
     }
     if(p==='/api/me/expense/delete'&&req.method==='POST'){
       const r=ownerOnly(),index=db.expenses.findIndex(x=>x.id===str(b.id,40)&&x.rid===r.id);
       if(index<0)throw Object.assign(new Error('Expense record not found'),{code:404});
-      db.expenses.splice(index,1);save();return out(res,200,{ok:true});
+      db.expenses.splice(index,1);await save();return out(res,200,{ok:true});
     }
     if(p==='/api/me/data'){const r=auth();return out(res,200,{customers:db.customers.filter(c=>c.rid===r.id).reverse(),orders:db.orders.filter(o=>o.rid===r.id).reverse().slice(0,200),reviews:db.reviews.filter(x=>x.rid===r.id).reverse()})}
     if(p==='/api/me/redeem'&&req.method==='POST'){const r=auth();const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
       if(!c)throw new Error('Code not found');if(c.redeemed)throw new Error('Already redeemed');if(c.expires<Date.now())throw new Error('Code expired');
-      c.redeemed=true;save();return out(res,200,{ok:true,name:c.name,offer:r.offer})}
+      c.redeemed=true;await save();return out(res,200,{ok:true,name:c.name,offer:r.offer})}
     if(p==='/api/me/order'&&req.method==='POST'){const r=auth();const o=db.orders.find(o=>o.id===b.id&&o.rid===r.id);if(!o)throw new Error('Not found');const previous=o.status;o.status=['new','preparing','done'].includes(b.status)?b.status:o.status;if(o.status==='done'&&previous!=='done'&&o.appliedReferralReward&&o.code){const buyer=db.customers.find(c=>c.rid===r.id&&c.code===o.code),used=buyer?.referralRewards?.find(x=>x.reservedOrderId===o.id);if(used){used.redeemedAt=Date.now();used.redeemedOrderId=o.id;}}
-      if(o.status==='done'&&previous!=='done'&&o.referralReferrerId&&!o.referralRewardIssued){const referrer=db.customers.find(c=>c.id===o.referralReferrerId&&c.rid===r.id);if(referrer&&o.referralRewardSnapshot&&Number(o.referralRewardSnapshot.value)>0){if(!Array.isArray(referrer.referralRewards))referrer.referralRewards=[];referrer.referralRewards.push({id:id(),type:o.referralRewardSnapshot.type,value:o.referralRewardSnapshot.value,friendName:o.customer,orderId:o.id,createdAt:Date.now(),redeemedAt:null});o.referralRewardIssued=true;}}save();return out(res,200,{ok:true,referralRewardIssued:!!o.referralRewardIssued})}
+      if(o.status==='done'&&previous!=='done'&&o.referralReferrerId&&!o.referralRewardIssued){const referrer=db.customers.find(c=>c.id===o.referralReferrerId&&c.rid===r.id);if(referrer&&o.referralRewardSnapshot&&Number(o.referralRewardSnapshot.value)>0){if(!Array.isArray(referrer.referralRewards))referrer.referralRewards=[];referrer.referralRewards.push({id:id(),type:o.referralRewardSnapshot.type,value:o.referralRewardSnapshot.value,friendName:o.customer,orderId:o.id,createdAt:Date.now(),redeemedAt:null});o.referralRewardIssued=true;}}await save();return out(res,200,{ok:true,referralRewardIssued:!!o.referralRewardIssued})}
     if((m=p.match(/^\/api\/r\/([\w-]+)(?:\/(\w+))?$/))){
       const r=Object.values(db.restaurants).find(r=>r.slug===m[1]);if(!r)throw Object.assign(new Error('Restaurant not found'),{code:404});
       if(r.deactivatedAt)throw Object.assign(new Error('This restaurant is currently unavailable.'),{code:404});
@@ -550,7 +572,7 @@ const server=http.createServer(async(req,res)=>{
         if(c&&Array.isArray(c.referralRewards)){const reward=c.referralRewards.find(x=>!x.redeemedAt&&!x.reservedOrderId&&Number(x.value)>0);if(reward){discount=reward.type==='percent'?+(itemsTotal*Math.min(100,Number(reward.value))/100).toFixed(2):Math.min(itemsTotal,Number(reward.value));discount=+Math.max(0,discount).toFixed(2);if(discount>0){reward.reservedOrderId=orderId;appliedReferralReward={type:reward.type,value:reward.value,discount};}}}
         const receiptToken=crypto.randomBytes(32).toString('hex');
         const o={id:orderId,rid:r.id,customer:c?c.name:'Guest',phone:buyerPhone||'',code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,subtotal:itemsTotal,discount,total:+(itemsTotal-discount).toFixed(2),appliedReferralReward,status:'new',created:Date.now(),receiptTokenHash:crypto.createHash('sha256').update(receiptToken).digest('hex'),customerConfirmedAt:null,referralReferrerId:referralCode?referrer.id:null,referralCode:referralCode||'',referralRewardSnapshot:referralCode?{type:r.referralReward.type==='percent'?'percent':'fixed',value:Number(r.referralReward.value)}:null,referralRewardIssued:false};
-        db.orders.push(o);if(c)c.points+=50;save();return out(res,200,{ok:true,id:o.id,receiptToken,total:o.total,subtotal:o.subtotal,discount:o.discount,appliedReferralReward,points:c?c.points:0});
+        db.orders.push(o);if(c)c.points+=50;await save();return out(res,200,{ok:true,id:o.id,receiptToken,total:o.total,subtotal:o.subtotal,discount:o.discount,appliedReferralReward,points:c?c.points:0});
       }
       if(act==='track'&&req.method==='GET'){
         const order=db.orders.find(x=>x.id===str(u.searchParams.get('order'),40)&&x.rid===r.id);
@@ -564,7 +586,7 @@ const server=http.createServer(async(req,res)=>{
         if(!order||!order.receiptTokenHash||order.receiptTokenHash!==hash)throw Object.assign(new Error('Order confirmation link is invalid'),{code:404});
         if(order.customerConfirmedAt)return out(res,200,{ok:true,alreadyConfirmed:true});
         if(order.status!=='done')throw Object.assign(new Error('The restaurant has not marked this order ready yet'),{code:409});
-        order.customerConfirmedAt=Date.now();save();return out(res,200,{ok:true,confirmedAt:order.customerConfirmedAt});
+        order.customerConfirmedAt=Date.now();await save();return out(res,200,{ok:true,confirmedAt:order.customerConfirmedAt});
       }
       if(act==='review'&&req.method==='POST'){
         const order=db.orders.find(x=>x.id===str(b.orderId,40)&&x.rid===r.id);
@@ -572,7 +594,7 @@ const server=http.createServer(async(req,res)=>{
         if(!order||!order.receiptTokenHash||order.receiptTokenHash!==hash)throw Object.assign(new Error('Review link is invalid'),{code:404});
         if(!order.customerConfirmedAt)throw Object.assign(new Error('Please confirm that you received your food first'),{code:403});
         if(db.reviews.some(x=>x.orderId===order.id))throw Object.assign(new Error('A review has already been submitted for this order'),{code:409});
-        db.reviews.push({id:id(),rid:r.id,orderId:order.id,customer:order.customer,rating:Math.min(5,Math.max(1,parseInt(b.rating)||5)),text:str(b.text,500),created:Date.now()});save();return out(res,200,{ok:true})}
+        db.reviews.push({id:id(),rid:r.id,orderId:order.id,customer:order.customer,rating:Math.min(5,Math.max(1,parseInt(b.rating)||5)),text:str(b.text,500),created:Date.now()});await save();return out(res,200,{ok:true})}
     }
     out(res,404,{error:'Not found'});
   }catch(e){out(res,e.code>=400?e.code:400,{error:e.message})}
