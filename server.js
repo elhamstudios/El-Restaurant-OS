@@ -165,6 +165,11 @@ const server=http.createServer(async(req,res)=>{
     const ownerOnly=()=>{const a=actor();if(!a.isOwner)throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
     // ELHAM_ORG_V1: owner-configured organisation, tasks, attendance, reviews and internal messages.
     const orgCan=(a,key)=>{if(a.isOwner)return true;if(!a.staff)return false;const position=db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id);const permissions=position?.permissions||a.staff.permissions||{};return !!permissions[key]};
+    // Legacy Chef/Reception accounts have no positionId. Never infer privileges
+    // from a custom position title when a real position is assigned.
+    const teamCanOrders=a=>orgCan(a,'manageOrders')||(!a.isOwner&&a.staff&&!a.staff.positionId&&['chef','reception'].includes(String(a.role).toLowerCase()));
+    const teamCanKitchen=a=>orgCan(a,'manageKitchen')||(!a.isOwner&&a.staff&&!a.staff.positionId&&String(a.role).toLowerCase()==='chef');
+    const teamCanSeeCustomers=a=>orgCan(a,'manageOrders')||(!a.isOwner&&a.staff&&!a.staff.positionId&&String(a.role).toLowerCase()==='reception');
     const orgSafeStaff=(s,includeEmail=false)=>({id:s.id,name:s.name,...(includeEmail?{email:s.email}:{}),role:s.role,positionId:s.positionId||'',departmentId:s.departmentId||'',managerId:s.managerId||'',active:s.active!==false,permissions:s.permissions||{}});
     if(p==='/api/org/overview'&&req.method==='GET'){
       const a=actor(),rid=a.r.id,owner=a.isOwner;
@@ -491,18 +496,18 @@ const server=http.createServer(async(req,res)=>{
     }
     if(p==='/api/team/data'&&req.method==='GET'){
       const a=actor();if(a.isOwner)throw Object.assign(new Error('This is a staff-only page'),{code:403});
-      if(!orgCan(a,'manageOrders')&&!orgCan(a,'manageKitchen')&&a.role!=='chef'&&a.role!=='reception')throw Object.assign(new Error('Your position does not have order access'),{code:403});
-      const orders=db.orders.filter(o=>o.rid===a.r.id).reverse().slice(0,150).map(o=>({id:o.id,customer:a.role==='reception'?o.customer:'',phone:a.role==='reception'?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,preparedBy:o.preparedBy||'',preparedAt:o.preparedAt||null,created:o.created}));
+      if(!teamCanOrders(a)&&!teamCanKitchen(a))throw Object.assign(new Error('Your position does not have order access'),{code:403});
+      const orders=db.orders.filter(o=>o.rid===a.r.id).reverse().slice(0,150).map(o=>({id:o.id,customer:teamCanSeeCustomers(a)?o.customer:'',phone:teamCanSeeCustomers(a)?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,preparedBy:o.preparedBy||'',preparedAt:o.preparedAt||null,created:o.created}));
       return out(res,200,{orders});
     }
     if(p==='/api/team/item'&&req.method==='POST'){
-      const a=actor();if(a.role!=='chef'&&!orgCan(a,'manageKitchen'))throw Object.assign(new Error('Your position does not have kitchen preparation access'),{code:403});
+      const a=actor();if(!teamCanKitchen(a))throw Object.assign(new Error('Your position does not have kitchen preparation access'),{code:403});
       const o=db.orders.find(x=>x.id===b.id&&x.rid===a.r.id);if(!o)throw Object.assign(new Error('Order not found'),{code:404});
       const index=Number(b.itemIndex);if(!Number.isInteger(index)||index<0||index>=o.items.length)throw new Error('Dish not found');
       const item=o.items[index];item.preparedBy=a.staff.name;item.preparedById=a.staff.id;item.preparedAt=Date.now();await save();return out(res,200,{ok:true});
     }
     if(p==='/api/team/order'&&req.method==='POST'){
-      const a=actor();if(a.role!=='chef'&&!orgCan(a,'manageKitchen'))throw Object.assign(new Error('Your position does not have kitchen order access'),{code:403});
+      const a=actor();if(!teamCanKitchen(a))throw Object.assign(new Error('Your position does not have kitchen order access'),{code:403});
       const o=db.orders.find(x=>x.id===b.id&&x.rid===a.r.id);if(!o)throw Object.assign(new Error('Order not found'),{code:404});
       if(!['new','preparing','done'].includes(b.status))throw new Error('Invalid order status');
       o.status=b.status;o.updated=Date.now();o.updatedBy=a.staff.name;if(b.status==='done'){o.preparedBy=a.staff.name;o.preparedById=a.staff.id;o.preparedAt=Date.now();}await save();return out(res,200,{ok:true});
