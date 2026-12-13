@@ -118,6 +118,12 @@ Reply ONLY as JSON: {"reply":"text","items":["exact item names you recommend"]}`
 const INDEX=[path.join(__dirname,'public','index.html'),path.join(__dirname,'index.html')].find(f=>fs.existsSync(f));
 if(!INDEX)console.error('WARNING: index.html not found. Upload it to a folder named public (public/index.html).');
 const server=http.createServer(async(req,res)=>{
+  // Baseline browser security headers for HTML, API and error responses.
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('X-Frame-Options','DENY');
+  res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
+  if(req.headers['x-forwarded-proto']==='https')res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
   const u=new URL(req.url,'http://x'),p=u.pathname,ip=req.socket.remoteAddress;
   try{
     const ST={'/el-logo.jpg':'image/jpeg','/favicon.png':'image/png'};
