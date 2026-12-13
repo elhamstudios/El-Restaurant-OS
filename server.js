@@ -294,7 +294,7 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/api/me/recovery-pin'&&req.method==='POST'){
       const r=ownerOnly(),current=String(b.currentPassword||''),pin=String(b.pin||''),confirm=String(b.confirmPin||'');
       if(!checkPw(current,r.pw))throw Object.assign(new Error('Your current password is incorrect.'),{code:401});
-      if(!/^\\d{8}$/.test(pin))throw new Error('Your recovery PIN must contain exactly 8 digits.');
+      if(!/^\d{8}$/.test(pin))throw new Error('Your recovery PIN must contain exactly 8 digits.');
       if(pin!==confirm)throw new Error('The recovery PINs do not match.');
       r.recoveryPinHash=hashPw(pin);save();return out(res,200,{ok:true,message:'Recovery PIN saved securely.'});
     }
