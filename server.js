@@ -267,13 +267,13 @@ const server=http.createServer(async(req,res)=>{
     let m;
     if(p==='/api/signup'&&req.method==='POST'){
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
-      const email=str(b.email).toLowerCase(),name=str(b.name,60),pw=String(b.password||''),country=str(b.country,2).toUpperCase();
-      if(!/^\S+@\S+\.\S+$/.test(email)||!name||pw.length<6)throw new Error('Enter restaurant name, valid email and a password of 6+ characters');
+      const email=str(b.email).toLowerCase(),name=str(b.name,60),pw=String(b.password||''),pin=String(b.recoveryPin||''),country=str(b.country,2).toUpperCase();
+      if(!/^\S+@\S+\.\S+$/.test(email)||!name||pw.length<8||!/^\d{8}$/.test(pin))throw new Error('Enter restaurant name, valid email, a password of 8+ characters and an 8-digit recovery PIN');
       if(!VALID_COUNTRY_CODES.has(country))throw new Error('Please choose a valid country before creating your restaurant account');
       if(Object.values(db.restaurants).some(r=>r.email===email))throw new Error('Email already registered');
       let slug=slugify(name);while(Object.values(db.restaurants).some(r=>r.slug===slug))slug+='-'+id().slice(0,3);
       const trialStartedAt=Date.now(),isSouthAfrica=country==='ZA';
-      const r={id:id(),slug,email,pw:hashPw(pw),name,tagline:'',phone:'',address:'',logo:'',offer:'Free Appetizer',reviewUrl:'',menu:[],countryCode:country,currencyCode:isSouthAfrica?'ZAR':'USD',currencySymbol:isSouthAfrica?'R':'$',monthlyPrice:isSouthAfrica?SA_MONTHLY_PRICE:INTL_MONTHLY_PRICE,trialStartedAt,trialEndsAt:trialStartedAt+30*864e5,subscriptionStatus:'trial',created:trialStartedAt};
+      const r={id:id(),slug,email,pw:hashPw(pw),recoveryPinHash:hashPw(pin),name,tagline:'',phone:'',address:'',logo:'',offer:'Free Appetizer',reviewUrl:'',menu:[],countryCode:country,currencyCode:isSouthAfrica?'ZAR':'USD',currencySymbol:isSouthAfrica?'R':'$',monthlyPrice:isSouthAfrica?SA_MONTHLY_PRICE:INTL_MONTHLY_PRICE,trialStartedAt,trialEndsAt:trialStartedAt+30*864e5,subscriptionStatus:'trial',created:trialStartedAt};
       db.restaurants[r.id]=r;
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
       save();
@@ -291,34 +291,22 @@ const server=http.createServer(async(req,res)=>{
       return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
     }
 
-    if(p==='/api/password/forgot'&&req.method==='POST'){
-      if(limited(ip,5))throw Object.assign(new Error('Too many reset requests. Please wait a minute and try again.'),{code:429});
-      const email=str(b.email,100).toLowerCase();
-      if(!/^\S+@\S+\.\S+$/.test(email))throw new Error('Enter a valid email address');
-      const r=Object.values(db.restaurants).find(x=>x.email===email);
-      if(r&&!r.deactivatedAt){
-        if(!process.env.RESEND_API_KEY||!process.env.EMAIL_FROM)throw Object.assign(new Error('Password reset email is not configured yet. Please contact ELHAM support.'),{code:503});
-        db.passwordResets=db.passwordResets.filter(x=>x.rid!==r.id&&x.expires>Date.now());
-        const raw=crypto.randomBytes(32).toString('hex'),tokenHash=crypto.createHash('sha256').update(raw).digest('hex');
-        db.passwordResets.push({rid:r.id,tokenHash,expires:Date.now()+15*60*1000,usedAt:null});save();
-        const base=(process.env.APP_URL||'https://el-restaurant-os.onrender.com').replace(/\/$/,'');
-        const link=base+'/reset-password?token='+encodeURIComponent(raw);
-        const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:process.env.EMAIL_FROM,to:[r.email],subject:'Reset your ELHAM Restaurant OS password',html:'<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#21152f"><h2>ELHAM Restaurant OS</h2><p>We received a request to reset the password for your restaurant owner account.</p><p><a href="'+link+'" style="display:inline-block;background:#7c3aed;color:white;padding:13px 20px;border-radius:8px;text-decoration:none">Create a new password</a></p><p>This link expires in 15 minutes and can only be used once.</p><p>If you did not request this, you can ignore this email. Your password will not change.</p></div>'})});
-        if(!response.ok){db.passwordResets=db.passwordResets.filter(x=>x.tokenHash!==tokenHash);save();console.error('Resend email failed',response.status,await response.text());throw Object.assign(new Error('We could not send the reset email right now. Please try again later.'),{code:502});}
-      }
-      return out(res,200,{ok:true,message:'If an owner account exists for that email, a password-reset link has been sent.'});
+    if(p==='/api/me/recovery-pin'&&req.method==='POST'){
+      const r=ownerOnly(),current=String(b.currentPassword||''),pin=String(b.pin||''),confirm=String(b.confirmPin||'');
+      if(!checkPw(current,r.pw))throw Object.assign(new Error('Your current password is incorrect.'),{code:401});
+      if(!/^\\d{8}$/.test(pin))throw new Error('Your recovery PIN must contain exactly 8 digits.');
+      if(pin!==confirm)throw new Error('The recovery PINs do not match.');
+      r.recoveryPinHash=hashPw(pin);save();return out(res,200,{ok:true,message:'Recovery PIN saved securely.'});
     }
     if(p==='/api/password/reset'&&req.method==='POST'){
-      if(limited(ip,8))throw Object.assign(new Error('Too many attempts. Please wait and try again.'),{code:429});
-      const raw=str(b.token,120),pw=String(b.password||''),confirm=String(b.confirmPassword||'');
-      if(raw.length!==64)throw Object.assign(new Error('This reset link is invalid or expired.'),{code:400});
+      if(limited(ip,8))throw Object.assign(new Error('Too many attempts. Please wait a minute and try again.'),{code:429});
+      const email=str(b.email,100).toLowerCase(),pin=String(b.pin||''),pw=String(b.password||''),confirm=String(b.confirmPassword||'');
+      if(!/^\\S+@\\S+\\.\\S+$/.test(email)||!/^\\d{8}$/.test(pin))throw Object.assign(new Error('Enter your registered email and 8-digit recovery PIN.'),{code:400});
       if(pw.length<8)throw new Error('Your new password must be at least 8 characters.');
       if(pw!==confirm)throw new Error('The passwords do not match.');
-      const tokenHash=crypto.createHash('sha256').update(raw).digest('hex');
-      const reset=db.passwordResets.find(x=>x.tokenHash===tokenHash&&x.usedAt===null&&x.expires>Date.now());
-      const r=reset&&db.restaurants[reset.rid];
-      if(!reset||!r||r.deactivatedAt)throw Object.assign(new Error('This reset link is invalid or expired. Request a new one.'),{code:400});
-      r.pw=hashPw(pw);reset.usedAt=Date.now();db.passwordResets=db.passwordResets.filter(x=>x.rid!==r.id);save();
+      const r=Object.values(db.restaurants).find(x=>x.email===email);
+      if(!r||r.deactivatedAt||!r.recoveryPinHash||!checkPw(pin,r.recoveryPinHash))throw Object.assign(new Error('The email or recovery PIN is incorrect, or a recovery PIN has not been set.'),{code:400});
+      r.pw=hashPw(pw);db.passwordResets=db.passwordResets.filter(x=>x.rid!==r.id);save();
       return out(res,200,{ok:true});
     }
     if(p==='/api/staff/invite'&&req.method==='GET'){
