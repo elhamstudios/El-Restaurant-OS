@@ -62,7 +62,21 @@ const SA_MONTHLY_PRICE=Number(process.env.SA_MONTHLY_PRICE||299.99);
 const INTL_MONTHLY_PRICE=Number(process.env.INTL_MONTHLY_PRICE||29.99);
 const VALID_COUNTRY_CODES=new Set('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' '));
 const pub=r=>({slug:r.slug,name:r.name,tagline:r.tagline,phone:r.phone,address:r.address,logo:r.logo,offer:r.offer,reviewUrl:r.reviewUrl,menu:r.menu,hours:r.hours||'',currency:r.currencySymbol||(r.countryCode==='ZA'?'R':'$'),currencySymbol:r.currencySymbol||(r.countryCode==='ZA'?'R':'$'),validDays:r.validDays||14,ordersOpen:r.ordersOpen!==false,referralReward:{type:r.referralReward?.type==='percent'?'percent':'fixed',value:Math.max(0,Number(r.referralReward?.value)||0)},accent:r.accent||'#f5b25a',accent2:r.accent2||'#e0452f',bg:r.bg||'#140b08'});
-const hits={};const limited=(ip,n)=>{const k=ip+n,t=Date.now();hits[k]=(hits[k]||[]).filter(x=>t-x<60000);hits[k].push(t);return hits[k].length>n};
+const hits={};
+const limited=(key,n)=>{
+  const k=String(key||'unknown'),now=Date.now();
+  const recent=(hits[k]||[]).filter(t=>now-t<60000);
+  if(recent.length>=n){hits[k]=recent;return true}
+  recent.push(now);hits[k]=recent;
+  // Bound memory use on a long-lived server and discard expired buckets.
+  if(Object.keys(hits).length>5000){
+    for(const [name,times] of Object.entries(hits)){
+      const live=times.filter(t=>now-t<60000);
+      if(live.length)hits[name]=live;else delete hits[name];
+    }
+  }
+  return false;
+};
 const body=req=>new Promise((res,rej)=>{let d='';req.on('data',c=>{d+=c;if(d.length>15e6){rej(new Error('Too large'));req.destroy()}});req.on('end',()=>{try{res(d?JSON.parse(d):{})}catch{rej(new Error('Bad JSON'))}})});
 const out=(res,c,o)=>{if(res.headersSent)return res.end();res.writeHead(c,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, max-age=0','Pragma':'no-cache','Expires':'0'});res.end(JSON.stringify(o))};
 function deviceDetails(req){
@@ -413,8 +427,8 @@ const server=http.createServer(async(req,res)=>{
       return out(res,200,{token:sign({id:r.id,pv:Number(r.tokenVersion)||0,exp:Date.now()+30*864e5})});
     }
     if(p==='/api/login'&&req.method==='POST'){
-      if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
-      const r=Object.values(db.restaurants).find(r=>r.email===str(b.email).toLowerCase());
+      const loginEmail=str(b.email,100).toLowerCase();if(limited(ip,10)||limited('owner-login:'+loginEmail,10))throw Object.assign(new Error('Too many attempts'),{code:429});
+      const r=Object.values(db.restaurants).find(r=>r.email===loginEmail);
       if(!r||!checkPw(String(b.password||''),r.pw))throw new Error('Wrong email or password');
       if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
@@ -431,8 +445,8 @@ const server=http.createServer(async(req,res)=>{
       r.recoveryPinHash=hashPw(pin);await save();return out(res,200,{ok:true,message:'Recovery PIN saved securely.'});
     }
     if(p==='/api/password/reset'&&req.method==='POST'){
-      if(limited(ip,8))throw Object.assign(new Error('Too many attempts. Please wait a minute and try again.'),{code:429});
-      const email=str(b.email,100).toLowerCase(),pin=String(b.pin||''),pw=String(b.password||''),confirm=String(b.confirmPassword||'');
+      const email=str(b.email,100).toLowerCase();if(limited(ip,8)||limited('password-reset:'+email,8))throw Object.assign(new Error('Too many attempts. Please wait a minute and try again.'),{code:429});
+      const pin=String(b.pin||''),pw=String(b.password||''),confirm=String(b.confirmPassword||'');
       if(!/^\\S+@\\S+\\.\\S+$/.test(email)||!/^\\d{8}$/.test(pin))throw Object.assign(new Error('Enter your registered email and 8-digit recovery PIN.'),{code:400});
       if(pw.length<8)throw new Error('Your new password must be at least 8 characters.');
       if(pw!==confirm)throw new Error('The passwords do not match.');
@@ -460,8 +474,8 @@ const server=http.createServer(async(req,res)=>{
       return out(res,200,{token:sign({staff:true,id:s.id,rid:r.id,exp:Date.now()+30*864e5})});
     }
     if(p==='/api/team/login'&&req.method==='POST'){
-      if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
-      const email=str(b.email,100).toLowerCase(),s=db.staff.find(x=>x.email===email&&x.active!==false);
+      const email=str(b.email,100).toLowerCase();if(limited(ip,10)||limited('staff-login:'+email,10))throw Object.assign(new Error('Too many attempts'),{code:429});
+      const s=db.staff.find(x=>x.email===email&&x.active!==false);
       if(!s||!checkPw(String(b.password||''),s.pw))throw new Error('Wrong email or password');
       if(db.restaurants[s.rid]?.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});
       return out(res,200,{token:sign({staff:true,id:s.id,rid:s.rid,exp:Date.now()+30*864e5})});
