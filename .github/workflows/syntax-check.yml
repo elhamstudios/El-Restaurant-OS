@@ -14,7 +14,22 @@ jobs:
           node-version: 20
       - name: Check server JavaScript
         run: node --check server.js
-      - name: Check organisational centre JavaScript
+      - name: Check every inline application script
         run: |
-          node -e "const fs=require('fs');const h=fs.readFileSync('organisation.html','utf8');const m=h.match(/<script>([\\s\\S]*?)<\\/script>/);if(!m)throw new Error('Script not found');fs.writeFileSync('/tmp/organisation.js',m[1]);"
-          node --check /tmp/organisation.js
+          node <<'NODE'
+          const fs = require('fs');
+          const cp = require('child_process');
+          const files = ['index.html', 'organisation.html', 'workspace.html'];
+          for (const file of files) {
+            const html = fs.readFileSync(file, 'utf8');
+            const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+            if (!scripts.length) throw new Error(file + ': no inline script found');
+            scripts.forEach((match, index) => {
+              const target = '/tmp/' + file.replace(/[^a-z0-9]/gi, '_') + '_' + index + '.js';
+              fs.writeFileSync(target, match[1]);
+              const result = cp.spawnSync(process.execPath, ['--check', target], {stdio: 'inherit'});
+              if (result.status !== 0) process.exit(result.status || 1);
+            });
+            console.log(file + ': ' + scripts.length + ' inline script(s) passed');
+          }
+          NODE
