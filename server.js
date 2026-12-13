@@ -339,7 +339,7 @@ const server=http.createServer(async(req,res)=>{
     // ELHAM_ROLE_WORKSPACE_V1: permission-scoped employee dashboards.
     if(p==='/api/workspace/overview'&&req.method==='GET'){
       const a=actor();if(!a.staff)throw Object.assign(new Error('This workspace is for employees'),{code:403});
-      const permissions={...(db.positions.find(x=>x.id===a.staff.positionId&&x.rid===a.r.id)?.permissions||a.staff.permissions||{})};if(a.staff.role==='chef'){permissions.manageOrders=true;permissions.manageKitchen=true}if(a.staff.role==='reception'){permissions.manageOrders=true}
+      const permissions={...(db.positions.find(x=>x.id===a.staff.positionId&&x.rid===a.r.id)?.permissions||a.staff.permissions||{})};
       const orders=(permissions.manageOrders||permissions.manageKitchen)?db.orders.filter(o=>o.rid===a.r.id).slice().reverse().slice(0,100).map(o=>({id:o.id,customer:permissions.manageOrders?o.customer:'',phone:permissions.manageOrders?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,preparedBy:o.preparedBy||'',created:o.created})):[];
       const completed=db.orders.filter(o=>o.rid===a.r.id&&o.status==='done');
       const finance=permissions.viewFinance?{income:Number(completed.reduce((n,o)=>n+(Number(o.total)||0),0).toFixed(2)),expenses:db.expenses.filter(x=>x.rid===a.r.id).slice().sort((x,y)=>(y.created||0)-(x.created||0))}:null;
@@ -597,7 +597,7 @@ const server=http.createServer(async(req,res)=>{
         if(!name||phone.replace(/\D/g,'').length<7)throw new Error('Enter your name and a valid phone number');
         let c=db.customers.find(c=>c.rid===r.id&&c.phone===phone);
         if(!c){let code;do code=(name[0]+(name.split(' ')[1]||name)[0]).toUpperCase().replace(/[^A-Z]/g,'X')+'-'+crypto.randomBytes(3).toString('hex').slice(0,4).toUpperCase();while(db.customers.some(x=>x.code===code));
-          c={id:id(),rid:r.id,name,phone,email,birthday:str(b.birthday,20),code,points:0,redeemed:false,created:Date.now(),expires:Date.now()+(r.validDays||14)*864e5};db.customers.push(c);save()}
+          c={id:id(),rid:r.id,name,phone,email,birthday:str(b.birthday,20),code,points:0,redeemed:false,created:Date.now(),expires:Date.now()+(r.validDays||14)*864e5};db.customers.push(c);await save()}
         return out(res,200,{code:c.code,name:c.name,expires:c.expires,redeemed:c.redeemed,points:c.points});
       }
       if(act==='chat'){if(limited(ip,30))throw Object.assign(new Error('Slow down a little'),{code:429});return out(res,200,await chat(r,b.messages))}
