@@ -216,7 +216,7 @@ const server=http.createServer(async(req,res)=>{
     // ELHAM_ROLE_WORKSPACE_V1: permission-scoped employee dashboards.
     if(p==='/api/workspace/overview'&&req.method==='GET'){
       const a=actor();if(!a.staff)throw Object.assign(new Error('This workspace is for employees'),{code:403});
-      const permissions=db.positions.find(x=>x.id===a.staff.positionId&&x.rid===a.r.id)?.permissions||a.staff.permissions||{};
+      const permissions={...(db.positions.find(x=>x.id===a.staff.positionId&&x.rid===a.r.id)?.permissions||a.staff.permissions||{})};if(a.staff.role==='chef'){permissions.manageOrders=true;permissions.manageKitchen=true}if(a.staff.role==='reception'){permissions.manageOrders=true}
       const orders=(permissions.manageOrders||permissions.manageKitchen)?db.orders.filter(o=>o.rid===a.r.id).slice().reverse().slice(0,100).map(o=>({id:o.id,customer:permissions.manageOrders?o.customer:'',phone:permissions.manageOrders?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,preparedBy:o.preparedBy||'',created:o.created})):[];
       const completed=db.orders.filter(o=>o.rid===a.r.id&&o.status==='done');
       const finance=permissions.viewFinance?{income:Number(completed.reduce((n,o)=>n+(Number(o.total)||0),0).toFixed(2)),expenses:db.expenses.filter(x=>x.rid===a.r.id).slice().sort((x,y)=>(y.created||0)-(x.created||0))}:null;
