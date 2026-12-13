@@ -444,7 +444,7 @@ const server=http.createServer(async(req,res)=>{
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
       await save();
       await discordAlert('🔐 **Restaurant login**\nRestaurant: '+r.name+'\nDevice: '+info.device+'\nBrowser: '+info.browser+'\nRepeated device across accounts: '+(dev.repeat?'⚠️ YES':'No')+'\nAccounts seen on this browser: '+dev.count+'\nTime: '+new Date().toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}));
-      return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
+      return out(res,200,{token:sign({id:r.id,pv:Number(r.tokenVersion)||0,exp:Date.now()+30*864e5})});
     }
 
     if(p==='/api/me/recovery-pin'&&req.method==='POST'){
