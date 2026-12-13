@@ -226,7 +226,7 @@ const server=http.createServer(async(req,res)=>{
       const a=actor();if(!orgCan(a,'manageFinance'))throw Object.assign(new Error('You do not have permission to record expenses'),{code:403});
       const categories=['Stock & ingredients','Staff wages','Rent','Electricity & water','Transport','Equipment & repairs','Marketing','Other'];
       const category=str(b.category,60),description=str(b.description,160),paidTo=str(b.paidTo,100),amount=Number(b.amount),date=str(b.date,10);
-      if(!categories.includes(category)||!description||!Number.isFinite(amount)||amount<=0||amount>100000000||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))throw new Error('Enter a valid expense');
+      if(!categories.includes(category)||!description||!Number.isFinite(amount)||amount<=0||amount>100000000||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error('Enter a valid expense');
       const expense={id:id(),rid:a.r.id,category,description,paidTo,amount:Number(amount.toFixed(2)),date,created:Date.now(),recordedBy:a.staff.name};
       db.expenses.push(expense);save();return out(res,200,{ok:true,expense});
     }
