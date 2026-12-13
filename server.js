@@ -121,7 +121,9 @@ function subscriptionState(r){
   return {status:'expired',access:false,endsAt:status==='trial'?trialEndsAt:paidEndsAt,trialEndsAt};
 }
 function requireSubscription(r){const sub=subscriptionState(r);if(!sub.access)throw Object.assign(new Error('Your free trial or paid subscription has ended. Please contact ELHAM to arrange payment and restore access.'),{code:402});return sub;}
-const cleanMenu=m=>(Array.isArray(m)?m:[]).slice(0,300).map(i=>({name:str(i.name,80),price:Math.max(0,Number(i.price)||0),category:str(i.category,40)||'Menu',desc:str(i.desc,200),allergens:str(i.allergens,120),img:typeof i.img==='string'&&i.img.startsWith('data:image/')&&i.img.length<150000?i.img:''})).filter(i=>i.name);
+const safeImageData=v=>typeof v==='string'&&v.length<900000&&/^data:image\/(?:jpeg|png|webp|gif);base64,[a-z0-9+/=]+$/i.test(v);
+const safeHttpsUrl=v=>{try{const u=new URL(String(v||''));return u.protocol==='https:'?u.href:''}catch{return ''}};
+const cleanMenu=m=>(Array.isArray(m)?m:[]).slice(0,300).map(i=>({name:str(i.name,80),price:Math.max(0,Number(i.price)||0),category:str(i.category,40)||'Menu',desc:str(i.desc,200),allergens:str(i.allergens,120),img:safeImageData(i.img)&&i.img.length<150000?i.img:''})).filter(i=>i.name);
 
 async function chat(r,messages){
   if(!KEY)throw Object.assign(new Error('AI is not configured (missing GROQ_API_KEY)'),{code:503});
@@ -531,7 +533,8 @@ const server=http.createServer(async(req,res)=>{
     }
     if(p==='/api/me'&&req.method==='GET'){const r=auth(),sub=subscriptionState(r);return out(res,200,{r:{...pub(r),email:r.email,subscription:{countryCode:r.countryCode||'ZA',currencyCode:r.currencyCode||'ZAR',currencySymbol:r.currencySymbol||'R',monthlyPrice:r.monthlyPrice??SA_MONTHLY_PRICE,trialStartedAt:r.trialStartedAt||r.created,trialEndsAt:sub.trialEndsAt,subscriptionEndsAt:r.subscriptionEndsAt||null,endsAt:sub.endsAt,status:sub.status}}})}
     if(p==='/api/me'&&req.method==='PUT'){const r=auth();
-      for(const k of['name','tagline','phone','address','offer','reviewUrl'])if(k in b)r[k]=str(b[k],k==='reviewUrl'?300:120);
+      for(const k of['name','tagline','phone','address','offer'])if(k in b)r[k]=str(b[k],120);
+      if('reviewUrl' in b)r.reviewUrl=safeHttpsUrl(str(b.reviewUrl,300));
       if(!r.name)throw new Error('Name required');
       for(const k of['accent','accent2','bg'])if(typeof b[k]==='string'&&/^#[0-9a-fA-F]{6}$/.test(b[k]))r[k]=b[k];
       if('hours' in b)r.hours=str(b.hours,200);
@@ -539,7 +542,7 @@ const server=http.createServer(async(req,res)=>{
       if('validDays' in b)r.validDays=Math.min(90,Math.max(1,parseInt(b.validDays)||14));
       if('ordersOpen' in b)r.ordersOpen=!!b.ordersOpen;
       if('referralReward' in b&&b.referralReward&&typeof b.referralReward==='object'){const type=b.referralReward.type==='percent'?'percent':'fixed',value=Number(b.referralReward.value);if(Number.isFinite(value)&&value>=0&&value<=(type==='percent'?100:100000))r.referralReward={type,value:Math.round(value*100)/100};}
-      if('logo' in b)r.logo=String(b.logo||'').startsWith('data:image/')&&b.logo.length<900000?b.logo:'';
+      if('logo' in b)r.logo=safeImageData(b.logo)?b.logo:'';
       if('menu' in b)r.menu=cleanMenu(b.menu);
       await save();return out(res,200,{r:{...pub(r),email:r.email}});}
     if(p==='/api/me/email'&&req.method==='POST'){const r=auth();if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
