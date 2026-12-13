@@ -48,7 +48,14 @@ const id=()=>crypto.randomBytes(6).toString('hex');
 const hashPw=(p,s=crypto.randomBytes(16).toString('hex'))=>s+':'+crypto.scryptSync(p,s,32).toString('hex');
 const checkPw=(p,h)=>{const[s]=h.split(':');const a=Buffer.from(hashPw(p,s)),b=Buffer.from(h);return a.length===b.length&&crypto.timingSafeEqual(a,b)};
 const sign=o=>{const b=Buffer.from(JSON.stringify(o)).toString('base64url');return b+'.'+crypto.createHmac('sha256',SECRET).update(b).digest('base64url')};
-const verify=t=>{try{const[b,s]=t.split('.');if(s!==crypto.createHmac('sha256',SECRET).update(b).digest('base64url'))return null;const o=JSON.parse(Buffer.from(b,'base64url'));return o.exp>Date.now()?o:null}catch{return null}};
+const verify=t=>{try{
+  const[b,s,...extra]=String(t||'').split('.');
+  if(!b||!s||extra.length)return null;
+  const supplied=Buffer.from(s),expected=Buffer.from(crypto.createHmac('sha256',SECRET).update(b).digest('base64url'));
+  if(supplied.length!==expected.length||!crypto.timingSafeEqual(supplied,expected))return null;
+  const o=JSON.parse(Buffer.from(b,'base64url'));
+  return o&&Number.isFinite(o.exp)&&o.exp>Date.now()?o:null;
+}catch{return null}};
 const slugify=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'restaurant';
 const str=(v,n=200)=>String(v??'').trim().slice(0,n);
 const SA_MONTHLY_PRICE=Number(process.env.SA_MONTHLY_PRICE||299.99);
