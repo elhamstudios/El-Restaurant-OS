@@ -20,14 +20,19 @@ const save=()=>{
   // Capture this request's state now; each queued write is checked before success is returned.
   const snapshot=JSON.stringify(db);
   const operation=saveQueue.catch(()=>{}).then(async()=>{
-    const response=await fetch(SBU+'/rest/v1/store',{
-      method:'POST',
-      headers:{...SH,Prefer:'resolution=merge-duplicates'},
-      body:JSON.stringify({id:1,data:JSON.parse(snapshot)})
-    });
-    if(!response.ok){
-      const detail=await response.text().catch(()=> '');
-      throw new Error('Supabase save failed ('+response.status+')'+(detail?': '+detail:''));
+    try{
+      const response=await fetch(SBU+'/rest/v1/store',{
+        method:'POST',
+        headers:{...SH,Prefer:'resolution=merge-duplicates'},
+        body:JSON.stringify({id:1,data:JSON.parse(snapshot)})
+      });
+      if(!response.ok){
+        const detail=await response.text().catch(()=> '');
+        throw new Error('Supabase returned '+response.status+(detail?': '+detail:''));
+      }
+    }catch(error){
+      console.error('Database persistence error:',error.message);
+      throw Object.assign(new Error('We could not save your changes. Please try again.'),{code:503});
     }
   });
   saveQueue=operation;
