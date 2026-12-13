@@ -336,7 +336,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(p==='/api/team/me'&&req.method==='GET'){
       const a=actor();if(a.role==='owner')throw Object.assign(new Error('This is a staff-only page'),{code:403});
-      return out(res,200,{staff:{id:a.staff.id,name:a.staff.name,email:a.staff.email,role:a.role,positionId:a.staff.positionId||'',departmentId:a.staff.departmentId||'',permissions:db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id)?.permissions||a.staff.permissions||{}},restaurant:{name:a.r.name,logo:a.r.logo,currency:a.r.currency||'
+      return out(res,200,{staff:{id:a.staff.id,name:a.staff.name,email:a.staff.email,role:a.role,positionId:a.staff.positionId||'',departmentId:a.staff.departmentId||'',permissions:db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id)?.permissions||a.staff.permissions||{}},restaurant:{name:a.r.name,logo:a.r.logo,currency:a.r.currency||'$'}});
     }
     if(p==='/api/team/data'&&req.method==='GET'){
       const a=actor();if(a.role==='owner')throw Object.assign(new Error('This is a staff-only page'),{code:403});
