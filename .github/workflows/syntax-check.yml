@@ -33,3 +33,23 @@ jobs:
             console.log(file + ': ' + scripts.length + ' inline script(s) passed');
           }
           NODE
+
+      - name: Check security invariants
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const assert = require('assert');
+          const server = fs.readFileSync('server.js', 'utf8');
+          const sql = fs.readFileSync('supabase.sql', 'utf8');
+          assert(server.includes("if(!a.isOwner)"), 'Owner-only routes must use the authenticated owner identity');
+          assert(!server.includes("a.role==='owner'") && !server.includes("a.role!=='owner'"), 'Display role names must never establish owner identity');
+          assert(server.includes("const teamCanKitchen=") && server.includes("!a.staff.positionId"), 'Legacy kitchen access must not apply to custom position titles');
+          assert(server.includes("const teamCanSeeCustomers="), 'Customer contact data must be permission-gated');
+          assert(server.includes('const safeImageData='), 'Uploaded images must use a safe MIME allowlist');
+          assert(server.includes('const safeHttpsUrl='), 'Review links must be validated as HTTPS URLs');
+          assert(server.includes('tokenVersion'), 'Owner password changes must support session revocation');
+          assert(sql.includes('enable row level security'), 'Supabase RLS must be enabled');
+          assert(sql.includes('revoke all on table public.store from public, anon, authenticated'), 'Supabase public roles must not access the store');
+          assert(sql.includes('grant all on table public.store to service_role'), 'Backend service role must retain store access');
+          console.log('Security invariants passed');
+          NODE
