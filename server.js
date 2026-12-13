@@ -150,7 +150,7 @@ const server=http.createServer(async(req,res)=>{
             ['Marketing Manager',{manageTasks:true,viewDepartment:true,sendAnnouncements:true}],
             ['Social Media Manager',{manageTasks:true}],
             ['Marketing Assistant',{manageTasks:true}]],
-          ['Stock & Procurement',
+          ['Stock',
             ['Stock Manager',{manageTasks:true,viewDepartment:true,manageStock:true}],
             ['Storekeeper',{manageStock:true}],
             ['Inventory Clerk',{manageStock:true}],
