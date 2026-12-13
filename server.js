@@ -457,7 +457,7 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/api/password/reset'&&req.method==='POST'){
       const email=str(b.email,100).toLowerCase();if(limited(ip,8)||limited('password-reset:'+email,8))throw Object.assign(new Error('Too many attempts. Please wait a minute and try again.'),{code:429});
       const pin=String(b.pin||''),pw=String(b.password||''),confirm=String(b.confirmPassword||'');
-      if(!/^\S+@\S+\.\S+$/.test(email)||!^\d{8}$/.test(pin))throw Object.assign(new Error('Enter your registered email and 8-digit recovery PIN.'),{code:400});
+      if(!/^\S+@\S+\.\S+$/.test(email)||!/^\d{8}$/.test(pin))throw Object.assign(new Error('Enter your registered email and 8-digit recovery PIN.'),{code:400});
       if(pw.length<8)throw new Error('Your new password must be at least 8 characters.');
       if(pw!==confirm)throw new Error('The passwords do not match.');
       const r=Object.values(db.restaurants).find(x=>x.email===email);
