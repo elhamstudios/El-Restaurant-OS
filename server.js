@@ -109,20 +109,79 @@ const server=http.createServer(async(req,res)=>{
     const orgSafeStaff=(s,includeEmail=false)=>({id:s.id,name:s.name,...(includeEmail?{email:s.email}:{}),role:s.role,positionId:s.positionId||'',departmentId:s.departmentId||'',managerId:s.managerId||'',active:s.active!==false,permissions:s.permissions||{}});
     if(p==='/api/org/overview'&&req.method==='GET'){
       const a=actor(),rid=a.r.id,owner=a.role==='owner';
-      if(owner&&!db.departments.some(x=>x.rid===rid)&&!db.positions.some(x=>x.rid===rid)){
+      // Seed the complete built-in role catalogue idempotently. Existing custom
+      // departments, positions and permission edits are never overwritten.
+      if(owner){
         const defs=[
-          ['General Management',['General Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true,sendAnnouncements:true,manageOrders:true,manageKitchen:true,manageMenu:true,manageStock:true}]],
-          ['Finance',['Finance Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true,viewFinance:true,manageFinance:true}],['Accountant',{viewFinance:true}]],
-          ['Operations',['Operations Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true,sendAnnouncements:true,manageOrders:true,manageStock:true}],['Restaurant Supervisor',{manageTasks:true,viewDepartment:true,manageOrders:true}]],
-          ['Kitchen',['Head Chef',{manageTasks:true,viewDepartment:true,manageOrders:true,manageKitchen:true}],['Sous Chef',{manageOrders:true,manageKitchen:true}],['Chef',{manageOrders:true,manageKitchen:true}],['Kitchen Assistant',{manageOrders:true,manageKitchen:true}]],
-          ['Human Resources',['HR Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true}],['HR Officer',{viewAttendance:true}]],
-          ['Marketing',['Marketing Manager',{manageTasks:true,viewDepartment:true}],['Marketing Assistant',{manageTasks:true}]],
-          ['Stock',['Stock Manager',{manageTasks:true,viewDepartment:true,manageStock:true}],['Storekeeper',{manageStock:true}]],
-          ['Front of House',['Receptionist',{manageOrders:true}],['Waiter',{manageOrders:true}]],
-          ['Cleaning',['Cleaning Supervisor',{manageTasks:true,viewDepartment:true}],['Cleaner',{}]]
+          ['General Management',
+            ['General Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true,sendAnnouncements:true,manageOrders:true,manageKitchen:true,manageMenu:true,manageStock:true}],
+            ['Assistant General Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,sendAnnouncements:true,manageOrders:true,manageKitchen:true,manageMenu:true,manageStock:true}],
+            ['Restaurant Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,sendAnnouncements:true,manageOrders:true,manageMenu:true,manageStock:true}],
+            ['Assistant Restaurant Manager',{manageTasks:true,viewDepartment:true,manageOrders:true}],
+            ['Shift Manager',{manageTasks:true,viewDepartment:true,manageOrders:true}]],
+          ['Finance',
+            ['Finance Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true,viewFinance:true,manageFinance:true}],
+            ['Accountant',{viewFinance:true}],
+            ['Bookkeeper',{viewFinance:true}],
+            ['Payroll Officer',{viewFinance:true}],
+            ['Cashier',{manageOrders:true}]],
+          ['Operations',
+            ['Operations Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true,sendAnnouncements:true,manageOrders:true,manageStock:true}],
+            ['Restaurant Supervisor',{manageTasks:true,viewDepartment:true,manageOrders:true}],
+            ['Shift Supervisor',{manageTasks:true,manageOrders:true}]],
+          ['Kitchen',
+            ['Executive Chef',{manageTasks:true,viewDepartment:true,manageOrders:true,manageKitchen:true,manageMenu:true,manageStock:true}],
+            ['Head Chef',{manageTasks:true,viewDepartment:true,manageOrders:true,manageKitchen:true,manageMenu:true}],
+            ['Sous Chef',{manageTasks:true,manageOrders:true,manageKitchen:true}],
+            ['Chef de Partie',{manageOrders:true,manageKitchen:true}],
+            ['Chef',{manageOrders:true,manageKitchen:true}],
+            ['Line Cook',{manageOrders:true,manageKitchen:true}],
+            ['Prep Cook',{manageKitchen:true}],
+            ['Pastry Chef',{manageOrders:true,manageKitchen:true}],
+            ['Baker',{manageKitchen:true}],
+            ['Kitchen Assistant',{manageKitchen:true}],
+            ['Dishwasher / Steward',{manageKitchen:true}]],
+          ['Human Resources',
+            ['HR Manager',{manageTasks:true,viewDepartment:true,viewAttendance:true,reviewPerformance:true}],
+            ['HR Officer',{viewAttendance:true}],
+            ['Recruitment Officer',{viewDepartment:true}],
+            ['Training Coordinator',{manageTasks:true,viewDepartment:true}]],
+          ['Marketing',
+            ['Marketing Manager',{manageTasks:true,viewDepartment:true,sendAnnouncements:true}],
+            ['Social Media Manager',{manageTasks:true}],
+            ['Marketing Assistant',{manageTasks:true}]],
+          ['Stock & Procurement',
+            ['Stock Manager',{manageTasks:true,viewDepartment:true,manageStock:true}],
+            ['Storekeeper',{manageStock:true}],
+            ['Inventory Clerk',{manageStock:true}],
+            ['Purchasing Officer',{manageStock:true}]],
+          ['Front of House',
+            ['Front of House Manager',{manageTasks:true,viewDepartment:true,manageOrders:true}],
+            ['Receptionist',{manageOrders:true}],
+            ['Host / Hostess',{manageOrders:true}],
+            ['Reservations Agent',{manageOrders:true}],
+            ['Waiter',{manageOrders:true}],
+            ['Barista',{manageOrders:true}],
+            ['Bartender',{manageOrders:true}],
+            ['Cashier',{manageOrders:true}]],
+          ['Cleaning',
+            ['Cleaning Supervisor',{manageTasks:true,viewDepartment:true}],
+            ['Cleaner',{}],
+            ['Steward',{}]],
+          ['Events',
+            ['Events Manager',{manageTasks:true,viewDepartment:true,manageOrders:true}],
+            ['Events Coordinator',{manageTasks:true,manageOrders:true}]]
         ];
-        for(const def of defs){const d={id:id(),rid,name:def[0],created:Date.now()};db.departments.push(d);for(const item of def.slice(1)){db.positions.push({id:id(),rid,name:item[0],departmentId:d.id,permissions:item[1],created:Date.now()})}}
-        save();
+        let catalogueChanged=false;
+        for(const def of defs){
+          let d=db.departments.find(x=>x.rid===rid&&x.name.toLowerCase()===def[0].toLowerCase());
+          if(!d){d={id:id(),rid,name:def[0],created:Date.now()};db.departments.push(d);catalogueChanged=true}
+          for(const item of def.slice(1)){
+            const exists=db.positions.some(x=>x.rid===rid&&x.departmentId===d.id&&x.name.toLowerCase()===item[0].toLowerCase());
+            if(!exists){db.positions.push({id:id(),rid,name:item[0],departmentId:d.id,permissions:item[1],created:Date.now()});catalogueChanged=true}
+          }
+        }
+        if(catalogueChanged)save();
       }
       const staff=db.staff.filter(x=>x.rid===rid&&x.active!==false);
       const visibleStaff=owner?staff:staff.filter(x=>x.id===a.staff.id||x.managerId===a.staff.id||(a.staff.departmentId&&x.departmentId===a.staff.departmentId&&orgCan(a,'viewDepartment')));
