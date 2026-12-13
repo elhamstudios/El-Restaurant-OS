@@ -199,27 +199,28 @@ function pShare(){const u=location.origin+'/r/'+R.slug;return`<div class="card c
 <button onclick="navigator.clipboard.writeText('${u}');toast('Link copied')">Copy link</button> <a class="btn g" href="${u}" target="_blank">Preview</a></div>`}
 
 
-/* ---------- TEAM MANAGEMENT ---------- */
-let staffData=null,staffInviteLink='';
-async function loadStaff(){try{staffData=await api('/me/staff');if(tab==='staff')render()}catch(e){toast(e.message)}}
-function pStaff(){if(!staffData){loadStaff();return '<div class="card">Loading your team…</div>'}
- const members=staffData.staff||[],invites=staffData.invites||[];
- return `<div class="card"><h3>Organisational Centre</h3><div class="m">Create departments and positions, assign reporting lines, manage tasks, attendance, performance reviews and staff communication.</div><button class="w" onclick="window.open('/organisation','_blank')">Open Organisational Centre</button></div><div class="card"><h3>Invite a team member</h3><div class="m">Create a private, one-time invitation. The name, email, role and restaurant are locked to this invitation.</div>
- <label>Employee full name</label><input id="st_name" placeholder="e.g. Wayne">
- <label>Employee email</label><input id="st_email" type="email" placeholder="wayne@example.com">
- <label>Position</label><select id="st_role"><option value="chef">Chef</option><option value="reception">Receptionist</option></select>
+/* ---------- TEAM MANAGEMENT ---------- */let staffData=null,orgData=null,staffInviteLink='';
+async function loadStaff(){try{[staffData,orgData]=await Promise.all([api('/me/staff'),api('/org/overview')]);if(tab==='staff')render()}catch(e){toast(e.message)}}
+function pStaff(){if(!staffData||!orgData){loadStaff();return '<div class="card">Loading your team and positions…</div>'}
+ const members=staffData.staff||[],invites=staffData.invites||[],positions=orgData.positions||[],departments=orgData.departments||[];
+ const positionOptions=(selected='')=>'<option value="">Choose position</option>'+positions.map(p=>'<option value="'+esc(p.id)+'" '+(p.id===selected?'selected':'')+'>'+esc(p.name)+(departments.find(d=>d.id===p.departmentId)?' · '+esc(departments.find(d=>d.id===p.departmentId).name):'')+'</option>').join('');
+ const managerOptions=(selected='')=>'<option value="">Reports to owner</option>'+members.filter(m=>m.active).map(m=>'<option value="'+esc(m.id)+'" '+(m.id===selected?'selected':'')+'>'+esc(m.name)+'</option>').join('');
+ return `<div class="card"><h3>Organisational Centre</h3><div class="m">Create departments and positions, assign reporting lines, manage tasks, attendance, performance reviews and staff communication.</div><button class="w" onclick="window.open('/organisation','_blank')">Open Organisational Centre</button></div><div class="card"><h3>Invite a team member</h3><div class="m">Choose any built-in or custom position. The employee's dashboard and access permissions follow that position.</div>
+ <label>Employee full name</label><input id="st_name" placeholder="Employee full name">
+ <label>Employee email</label><input id="st_email" type="email" placeholder="employee@example.com">
+ <label>Position</label><select id="st_position">${positionOptions()}</select>
+ <label>Reporting manager</label><select id="st_manager">${managerOptions()}</select>
  <button class="w" onclick="run(createStaffInvite)">Generate private invitation</button>
  ${staffInviteLink?`<div class="card"><b>Private invitation link</b><div class="m">Share this link directly with the employee. It expires in 72 hours and can only be used once.</div><input readonly value="${esc(staffInviteLink)}" onclick="this.select()"><button class="w" onclick="copyStaffInvite()">Copy invitation link</button><button class="w g" style="margin-top:8px" onclick="shareStaffInvite()">Share privately on WhatsApp</button></div>`:''}
  </div><div class="card"><h3>Current team (${members.filter(s=>s.active).length})</h3>
- ${members.length?members.map(s=>`<div class="card"><div class="m">${esc(s.email)} · ${s.active?'Active':'Access revoked'}</div><label>Assigned name</label><input id="sn_${s.id}" value="${esc(s.name)}" ${s.active?'':'disabled'}><label>Position</label><select id="sr_${s.id}" ${s.active?'':'disabled'}><option value="chef" ${s.role==='chef'?'selected':''}>Chef</option><option value="reception" ${s.role==='reception'?'selected':''}>Receptionist</option></select>${s.active?`<button class="s" onclick="run(()=>updateStaff('${s.id}'))">Save staff details</button> <button class="g s" onclick="run(()=>removeStaff('${s.id}','${esc(s.name)}'))">Remove access</button>`:''}</div>`).join(''):'<p class="m">No staff members yet.</p>'}</div>
- <div class="card"><h3>Pending invitations</h3>${invites.length?invites.map(i=>`<div class="item"><div><b>${esc(i.name)}</b><div class="m">${esc(i.email)} · ${i.role==='chef'?'Chef':'Receptionist'}</div><div class="m">Expires ${fmt(i.expires)}</div></div><span class="pill">Pending</span></div>`).join(''):'<p class="m">No pending invitations.</p>'}</div>`;
+ ${members.length?members.map(s=>`<div class="card"><div class="m">${esc(s.email)} · ${s.active?'Active':'Access revoked'}</div><label>Assigned name</label><input id="sn_${s.id}" value="${esc(s.name)}" ${s.active?'':'disabled'}><label>Position</label><select id="sr_${s.id}" ${s.active?'':'disabled'}>${positionOptions(s.positionId)}</select><label>Reports to</label><select id="sm_${s.id}" ${s.active?'':'disabled'}>${managerOptions(s.managerId)}</select>${s.active?`<button class="s" onclick="run(()=>updateStaff('${s.id}'))">Save staff details</button> <button class="g s" onclick="run(()=>removeStaff('${s.id}','${esc(s.name)}'))">Remove access</button>`:''}</div>`).join(''):'<p class="m">No staff members yet.</p>'}</div>
+ <div class="card"><h3>Pending invitations</h3>${invites.length?invites.map(i=>{const p=positions.find(x=>x.id===i.positionId),d=departments.find(x=>x.id===i.departmentId);return `<div class="item"><div><b>${esc(i.name)}</b><div class="m">${esc(i.email)} · ${esc(p?.name||i.role)}${d?' · '+esc(d.name):''}</div><div class="m">Expires ${fmt(i.expires)}</div></div><span class="pill">Pending</span></div>`}).join(''):'<p class="m">No pending invitations.</p>'}</div>`;
 }
-async function createStaffInvite(){const r=await api('/me/staff/invite','POST',{name:V('st_name'),email:V('st_email'),role:V('st_role')});staffInviteLink=r.link;staffData=null;toast('Private invitation created');await loadStaff()}
+async function createStaffInvite(){const r=await api('/org/invite','POST',{name:V('st_name'),email:V('st_email'),positionId:V('st_position'),managerId:V('st_manager')});staffInviteLink=r.link;staffData=null;orgData=null;toast('Private invitation created');await loadStaff()}
 function copyStaffInvite(){navigator.clipboard.writeText(staffInviteLink).then(()=>toast('Invitation link copied')).catch(()=>toast('Copy is unavailable on this device'))}
 function shareStaffInvite(){const message='You have been invited to join '+R.name+' on ELHAM Restaurant OS. Your assigned position and details are locked. Accept your private invitation here: '+staffInviteLink;window.open('https://wa.me/?text='+encodeURIComponent(message),'_blank')}
-async function updateStaff(id){await api('/me/staff/update','POST',{id,name:V('sn_'+id),role:V('sr_'+id)});staffData=null;await loadStaff();toast('Staff details updated')}
-async function removeStaff(id,name){if(!confirm('Remove '+name+' from your team? Their access will stop immediately.'))return;await api('/me/staff/remove','POST',{id});staffData=null;await loadStaff();toast('Staff access revoked')}
-
+async function updateStaff(id){await api('/org/staff/update','POST',{id,name:V('sn_'+id),positionId:V('sr_'+id),managerId:V('sm_'+id)});staffData=null;orgData=null;await loadStaff();toast('Staff details updated')}
+async function removeStaff(id,name){if(!confirm('Remove '+name+' from your team? Their access will stop immediately.'))return;await api('/me/staff/remove','POST',{id});staffData=null;orgData=null;await loadStaff();toast('Staff access revoked')}
 /* ---------- STAFF WORKSPACE ---------- */
 let teamProfile=null,teamOrders=[],teamPoll=null;
 function teamLoginScreen(){document.body.className='land';app.innerHTML=`<div class="card" style="margin-top:70px"><h2>Staff sign in</h2><div class="m">Sign in with the email and password you used when accepting your invitation.</div><label>Email</label><input id="tm_email" type="email" autocomplete="username"><label>Password</label><input id="tm_pw" type="password" autocomplete="current-password"><button class="w" onclick="run(teamLogin)">Sign in</button><p class="m c">Restaurant owners should use the owner dashboard.</p></div>`}
