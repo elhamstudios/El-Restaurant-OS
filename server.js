@@ -46,7 +46,7 @@ async function init(){
 }
 const id=()=>crypto.randomBytes(6).toString('hex');
 const hashPw=(p,s=crypto.randomBytes(16).toString('hex'))=>s+':'+crypto.scryptSync(p,s,32).toString('hex');
-const checkPw=(p,h)=>{const[s]=h.split(':');const a=Buffer.from(hashPw(p,s)),b=Buffer.from(h);return a.length===b.length&&crypto.timingSafeEqual(a,b)};
+const checkPw=(p,h)=>{try{if(typeof h!=='string'||typeof p!=='string')return false;const parts=h.split(':');if(parts.length!==2||!parts[0]||!/^[a-f0-9]{64}$/i.test(parts[1]))return false;const expected=Buffer.from(parts[1],'hex'),actual=crypto.scryptSync(p,parts[0],32);return expected.length===actual.length&&crypto.timingSafeEqual(actual,expected)}catch{return false}};
 const sign=o=>{const b=Buffer.from(JSON.stringify(o)).toString('base64url');return b+'.'+crypto.createHmac('sha256',SECRET).update(b).digest('base64url')};
 const verify=t=>{try{
   const[b,s,...extra]=String(t||'').split('.');
@@ -64,7 +64,7 @@ const VALID_COUNTRY_CODES=new Set('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX 
 const pub=r=>({slug:r.slug,name:r.name,tagline:r.tagline,phone:r.phone,address:r.address,logo:r.logo,offer:r.offer,reviewUrl:r.reviewUrl,menu:r.menu,hours:r.hours||'',currency:r.currencySymbol||(r.countryCode==='ZA'?'R':'$'),currencySymbol:r.currencySymbol||(r.countryCode==='ZA'?'R':'$'),validDays:r.validDays||14,ordersOpen:r.ordersOpen!==false,referralReward:{type:r.referralReward?.type==='percent'?'percent':'fixed',value:Math.max(0,Number(r.referralReward?.value)||0)},accent:r.accent||'#f5b25a',accent2:r.accent2||'#e0452f',bg:r.bg||'#140b08'});
 const hits={};const limited=(ip,n)=>{const k=ip+n,t=Date.now();hits[k]=(hits[k]||[]).filter(x=>t-x<60000);hits[k].push(t);return hits[k].length>n};
 const body=req=>new Promise((res,rej)=>{let d='';req.on('data',c=>{d+=c;if(d.length>15e6){rej(new Error('Too large'));req.destroy()}});req.on('end',()=>{try{res(d?JSON.parse(d):{})}catch{rej(new Error('Bad JSON'))}})});
-const out=(res,c,o)=>{if(res.headersSent)return res.end();res.writeHead(c,{'Content-Type':'application/json'});res.end(JSON.stringify(o))};
+const out=(res,c,o)=>{if(res.headersSent)return res.end();res.writeHead(c,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, max-age=0','Pragma':'no-cache','Expires':'0'});res.end(JSON.stringify(o))};
 function deviceDetails(req){
   const ua=String(req.headers['user-agent']||'');
   const device=/iPhone|iPad|iPod/i.test(ua)?'iPhone/iPad':/Android/i.test(ua)?'Android':/Windows/i.test(ua)?'Windows':/Macintosh|Mac OS/i.test(ua)?'Mac':/Linux/i.test(ua)?'Linux':'Unknown';
@@ -141,8 +141,8 @@ const server=http.createServer(async(req,res)=>{
     if(legalPages[p]){const f=path.join(__dirname,'legal',legalPages[p]);if(!fs.existsSync(f)){res.writeHead(404,{'Content-Type':'text/plain'});return res.end('Legal page not found')}res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff'});return res.end(fs.readFileSync(f))}
     if(!p.startsWith('/api/')){if(!INDEX){res.writeHead(500,{'Content-Type':'text/plain'});return res.end('index.html not found on the server. In GitHub it must be at public/index.html')}const html=fs.readFileSync(INDEX);res.writeHead(200,{'Content-Type':'text/html'});return res.end(html)}
     const b=req.method==='GET'?{}:await body(req);
-    const auth=()=>{const o=verify((req.headers.authorization||'').slice(7));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});if(!(p==='/api/me'&&req.method==='GET')&&!(p==='/api/me/delete'&&req.method==='POST'))requireSubscription(r);return r};
-    const actor=()=>{const o=verify((req.headers.authorization||'').slice(7));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:null,role:'owner'}};
+    const auth=()=>{const o=verify((req.headers.authorization||'').replace(/^Bearer\\s+/i,''));const r=o&&db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(Number(o.pv||0)!==Number(r.tokenVersion||0))throw Object.assign(new Error('Your session has expired. Please sign in again.'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});if(!(p==='/api/me'&&req.method==='GET')&&!(p==='/api/me/delete'&&req.method==='POST'))requireSubscription(r);return r};
+    const actor=()=>{const o=verify((req.headers.authorization||'').replace(/^Bearer\\s+/i,''));if(!o)throw Object.assign(new Error('Please sign in'),{code:401});if(o.staff){const s=db.staff.find(x=>x.id===o.id&&x.rid===o.rid&&x.active!==false);const r=s&&db.restaurants[s.rid];if(!s||!r)throw Object.assign(new Error('Staff access has been revoked'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:s,role:s.role}}const r=db.restaurants[o.id];if(!r)throw Object.assign(new Error('Please sign in'),{code:401});if(Number(o.pv||0)!==Number(r.tokenVersion||0))throw Object.assign(new Error('Your session has expired. Please sign in again.'),{code:401});if(r.deactivatedAt)throw Object.assign(new Error('This restaurant account has been deactivated. Contact ELHAM support.'),{code:403});requireSubscription(r);return{r,staff:null,role:'owner'}};
     const ownerOnly=()=>{const a=actor();if(a.role!=='owner')throw Object.assign(new Error('Only the restaurant owner can do that'),{code:403});return a.r};
     // ELHAM_ORG_V1: owner-configured organisation, tasks, attendance, reviews and internal messages.
     const orgCan=(a,key)=>{if(a.role==='owner')return true;if(!a.staff)return false;const position=db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id);const permissions=position?.permissions||a.staff.permissions||{};return !!permissions[key]};
@@ -410,7 +410,7 @@ const server=http.createServer(async(req,res)=>{
       const dev=recordDevice(r,b.deviceId),info=deviceDetails(req);
       await save();
       await discordAlert('🆕 **New restaurant registered**\nRestaurant: '+r.name+'\nDevice: '+info.device+'\nBrowser: '+info.browser+'\nRepeated device across accounts: '+(dev.repeat?'⚠️ YES':'No')+'\nAccounts seen on this browser: '+dev.count);
-      return out(res,200,{token:sign({id:r.id,exp:Date.now()+30*864e5})});
+      return out(res,200,{token:sign({id:r.id,pv:Number(r.tokenVersion)||0,exp:Date.now()+30*864e5})});
     }
     if(p==='/api/login'&&req.method==='POST'){
       if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
@@ -438,7 +438,7 @@ const server=http.createServer(async(req,res)=>{
       if(pw!==confirm)throw new Error('The passwords do not match.');
       const r=Object.values(db.restaurants).find(x=>x.email===email);
       if(!r||r.deactivatedAt||!r.recoveryPinHash||!checkPw(pin,r.recoveryPinHash))throw Object.assign(new Error('The email or recovery PIN is incorrect, or a recovery PIN has not been set.'),{code:400});
-      r.pw=hashPw(pw);db.passwordResets=db.passwordResets.filter(x=>x.rid!==r.id);await save();
+      r.pw=hashPw(pw);r.tokenVersion=(Number(r.tokenVersion)||0)+1;db.passwordResets=db.passwordResets.filter(x=>x.rid!==r.id);await save();
       return out(res,200,{ok:true});
     }
     if(p==='/api/staff/invite'&&req.method==='GET'){
@@ -530,8 +530,8 @@ const server=http.createServer(async(req,res)=>{
       if(!/^\S+@\S+\.\S+$/.test(e))throw new Error('Enter a valid email');if(Object.values(db.restaurants).some(x=>x.email===e&&x.id!==r.id))throw new Error('Email already in use');
       r.email=e;await save();return out(res,200,{ok:true})}
     if(p==='/api/me/password'&&req.method==='POST'){const r=auth();if(limited(ip,10))throw Object.assign(new Error('Too many attempts'),{code:429});
-      if(!checkPw(String(b.current||''),r.pw))throw new Error('Current password is wrong');if(String(b.next||'').length<6)throw new Error('New password must be 6+ characters');
-      r.pw=hashPw(String(b.next));await save();return out(res,200,{ok:true})}
+      if(!checkPw(String(b.current||''),r.pw))throw new Error('Current password is wrong');if(String(b.next||'').length<8)throw new Error('New password must be at least 8 characters');
+      r.pw=hashPw(String(b.next));r.tokenVersion=(Number(r.tokenVersion)||0)+1;await save();return out(res,200,{ok:true})}
     if(p==='/api/me/delete'&&req.method==='POST'){const r=auth();if(!checkPw(String(b.password||''),r.pw))throw new Error('Password is wrong');
       delete db.restaurants[r.id];for(const k of['customers','orders','reviews','expenses'])db[k]=db[k].filter(x=>x.rid!==r.id);await save();return out(res,200,{ok:true})}
     if(p==='/api/me/finance'&&req.method==='GET'){
