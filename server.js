@@ -45,8 +45,11 @@ async function init(){
   SECRET=SECRET||db.secret;await save();
 }
 const id=()=>crypto.randomBytes(6).toString('hex');
-const hashPw=(p,s=crypto.randomBytes(16).toString('hex'))=>s+':'+crypto.scryptSync(p,s,32).toString('hex');
-const checkPw=(p,h)=>{try{if(typeof h!=='string'||typeof p!=='string')return false;const parts=h.split(':');if(parts.length!==2||!parts[0]||!/^[a-f0-9]{64}$/i.test(parts[1]))return false;const expected=Buffer.from(parts[1],'hex'),actual=crypto.scryptSync(p,parts[0],32);return expected.length===actual.length&&crypto.timingSafeEqual(actual,expected)}catch{return false}};
+const hashPw=(p,s=crypto.randomBytes(16).toString('hex'))=>{
+  if(typeof p!=='string'||p.length>256)throw new Error('Password or PIN must be 256 characters or fewer');
+  return s+':'+crypto.scryptSync(p,s,32).toString('hex');
+};
+const checkPw=(p,h)=>{try{if(typeof h!=='string'||typeof p!=='string'||p.length>256)return false;const parts=h.split(':');if(parts.length!==2||!parts[0]||!/^[a-f0-9]{64}$/i.test(parts[1]))return false;const expected=Buffer.from(parts[1],'hex'),actual=crypto.scryptSync(p,parts[0],32);return expected.length===actual.length&&crypto.timingSafeEqual(actual,expected)}catch{return false}};
 const sign=o=>{const b=Buffer.from(JSON.stringify(o)).toString('base64url');return b+'.'+crypto.createHmac('sha256',SECRET).update(b).digest('base64url')};
 const verify=t=>{try{
   const[b,s,...extra]=String(t||'').split('.');
