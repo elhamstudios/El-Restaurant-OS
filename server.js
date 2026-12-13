@@ -558,7 +558,7 @@ const server=http.createServer(async(req,res)=>{
       if(!checkPw(String(b.current||''),r.pw))throw new Error('Current password is wrong');if(String(b.next||'').length<8)throw new Error('New password must be at least 8 characters');
       r.pw=hashPw(String(b.next));r.tokenVersion=(Number(r.tokenVersion)||0)+1;await save();return out(res,200,{ok:true})}
     if(p==='/api/me/delete'&&req.method==='POST'){const r=auth();if(!checkPw(String(b.password||''),r.pw))throw new Error('Password is wrong');
-      delete db.restaurants[r.id];for(const k of['customers','orders','reviews','expenses'])db[k]=db[k].filter(x=>x.rid!==r.id);await save();return out(res,200,{ok:true})}
+      delete db.restaurants[r.id];for(const k of['customers','orders','reviews','expenses','staff','staffInvites','inventory','departments','positions','tasks','attendance','performanceReviews','messages','passwordResets'])db[k]=db[k].filter(x=>x.rid!==r.id);for(const [hash,ids] of Object.entries(db.deviceAccounts||{})){const remaining=ids.filter(x=>x!==r.id);if(remaining.length)db.deviceAccounts[hash]=remaining;else delete db.deviceAccounts[hash]}await save();return out(res,200,{ok:true})}
     if(p==='/api/me/finance'&&req.method==='GET'){
       const r=ownerOnly(),expenses=db.expenses.filter(x=>x.rid===r.id).slice().sort((a,b)=>(b.created||0)-(a.created||0));
       const completed=db.orders.filter(o=>o.rid===r.id&&o.status==='done');
