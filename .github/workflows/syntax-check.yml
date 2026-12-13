@@ -50,7 +50,7 @@ jobs:
           assert(server.includes('tokenVersion'), 'Owner password changes must support session revocation');
           assert(!server.includes("if(a.staff.role==='chef'){permissions.manageOrders=true;permissions.manageKitchen=true}") && !server.includes("if(a.staff.role==='reception'){permissions.manageOrders=true}"), 'Workspace permissions must never be inferred from a job title');
           assert(server.includes('sign({id:r.id,pv:Number(r.tokenVersion)||0,exp:Date.now()+30*864e5})'), 'Owner login tokens must carry the current token version');
-          assert(server.includes(String.raw`if(!/^\\S+@\\S+\\.\\S+$/.test(email)||!/^\\d{8}$/.test(pin))`), 'Password recovery must validate normal email addresses and eight-digit PINs');
+          assert(server.includes(String.raw`if(!/^\S+@\S+\.\S+$/.test(email)||!/^\d{8}$/.test(pin))`), 'Password recovery must validate normal email addresses and eight-digit PINs');
           assert(server.includes('db.customers.push(c);await save()}'), 'Customer registration must await database persistence');
           assert(sql.includes('enable row level security'), 'Supabase RLS must be enabled');
           assert(sql.includes('revoke all on table public.store from public, anon, authenticated'), 'Supabase public roles must not access the store');
