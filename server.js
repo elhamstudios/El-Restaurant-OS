@@ -217,10 +217,35 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/api/workspace/overview'&&req.method==='GET'){
       const a=actor();if(!a.staff)throw Object.assign(new Error('This workspace is for employees'),{code:403});
       const permissions=db.positions.find(x=>x.id===a.staff.positionId&&x.rid===a.r.id)?.permissions||a.staff.permissions||{};
-      const orders=(permissions.manageOrders||permissions.manageKitchen)?db.orders.filter(o=>o.rid===a.r.id).slice().reverse().slice(0,100).map(o=>({id:o.id,customer:permissions.manageOrders?o.customer:'',phone:permissions.manageOrders?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,preparedBy:o.preparedBy||'',created:o.created})): [];
+      const orders=(permissions.manageOrders||permissions.manageKitchen)?db.orders.filter(o=>o.rid===a.r.id).slice().reverse().slice(0,100).map(o=>({id:o.id,customer:permissions.manageOrders?o.customer:'',phone:permissions.manageOrders?o.phone:'',table:o.table,note:o.note,items:o.items,status:o.status,preparedBy:o.preparedBy||'',created:o.created})):[];
       const completed=db.orders.filter(o=>o.rid===a.r.id&&o.status==='done');
       const finance=permissions.viewFinance?{income:Number(completed.reduce((n,o)=>n+(Number(o.total)||0),0).toFixed(2)),expenses:db.expenses.filter(x=>x.rid===a.r.id).slice().sort((x,y)=>(y.created||0)-(x.created||0))}:null;
-      return out(res,200,{staff:orgSafeStaff(a.staff),restaurant:{name:a.r.name,logo:a.r.logo,currency:a.r.currency||'
+      return out(res,200,{staff:orgSafeStaff(a.staff),restaurant:{name:a.r.name,logo:a.r.logo,currency:a.r.currency||String.fromCharCode(36)},permissions,orders,finance,menu:permissions.manageMenu?(a.r.menu||[]):null,stock:permissions.manageStock?db.inventory.filter(x=>x.rid===a.r.id):null});
+    }
+    if(p==='/api/workspace/expense'&&req.method==='POST'){
+      const a=actor();if(!orgCan(a,'manageFinance'))throw Object.assign(new Error('You do not have permission to record expenses'),{code:403});
+      const categories=['Stock & ingredients','Staff wages','Rent','Electricity & water','Transport','Equipment & repairs','Marketing','Other'];
+      const category=str(b.category,60),description=str(b.description,160),paidTo=str(b.paidTo,100),amount=Number(b.amount),date=str(b.date,10);
+      if(!categories.includes(category)||!description||!Number.isFinite(amount)||amount<=0||amount>100000000||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))throw new Error('Enter a valid expense');
+      const expense={id:id(),rid:a.r.id,category,description,paidTo,amount:Number(amount.toFixed(2)),date,created:Date.now(),recordedBy:a.staff.name};
+      db.expenses.push(expense);save();return out(res,200,{ok:true,expense});
+    }
+    if(p==='/api/workspace/menu'&&req.method==='POST'){
+      const a=actor();if(!orgCan(a,'manageMenu'))throw Object.assign(new Error('You do not have permission to manage the menu'),{code:403});
+      if(!Array.isArray(b.menu))throw new Error('Menu must be a list');a.r.menu=cleanMenu(b.menu);save();return out(res,200,{ok:true,menu:a.r.menu});
+    }
+    if(p==='/api/workspace/stock'&&req.method==='POST'){
+      const a=actor();if(!orgCan(a,'manageStock'))throw Object.assign(new Error('You do not have permission to manage stock'),{code:403});
+      const name=str(b.name,100),unit=str(b.unit,24)||'units',quantity=Number(b.quantity),minimum=Number(b.minimum)||0;
+      if(!name||!Number.isFinite(quantity)||quantity<0||!Number.isFinite(minimum)||minimum<0)throw new Error('Enter a valid stock item and quantity');
+      if(b.id){const item=db.inventory.find(x=>x.id===str(b.id,40)&&x.rid===a.r.id);if(!item)throw Object.assign(new Error('Stock item not found'),{code:404});item.name=name;item.unit=unit;item.quantity=quantity;item.minimum=minimum;item.updated=Date.now();save();return out(res,200,{item});}
+      const item={id:id(),rid:a.r.id,name,unit,quantity,minimum,created:Date.now()};db.inventory.push(item);save();return out(res,200,{item});
+    }
+    if(p==='/api/workspace/stock/delete'&&req.method==='POST'){
+      const a=actor();if(!orgCan(a,'manageStock'))throw Object.assign(new Error('You do not have permission to manage stock'),{code:403});
+      const i=db.inventory.findIndex(x=>x.id===str(b.id,40)&&x.rid===a.r.id);if(i<0)throw Object.assign(new Error('Stock item not found'),{code:404});db.inventory.splice(i,1);save();return out(res,200,{ok:true});
+    }
+    if(p==='/api/founder/login'&&req.method==='POST'){
       if(limited(ip,5))throw Object.assign(new Error('Too many attempts. Please wait a minute.'),{code:429});
       const configured=process.env.FOUNDER_PASSWORD;
       if(!configured)throw Object.assign(new Error('Founder access is not configured on the server'),{code:503});
