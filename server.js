@@ -587,7 +587,7 @@ const server=http.createServer(async(req,res)=>{
         const session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.tableId===t.id&&x.active);
         const orders=session?db.orders.filter(o=>o.rid===r.id&&o.tableSessionId===session.id):[];
         const hasOpenOrders=orders.some(o=>o.status!=='done');
-        const status=t.manualStatus==='cleaning'&&!session?'cleaning':!session?'available':hasOpenOrders?(orders.some(o=>o.status==='preparing')?'preparing':'order_in_progress'):'occupied';
+        const status=t.manualStatus==='cleaning'&&!session?'cleaning':!session?'available':hasOpenOrders?(orders.some(o=>o.status==='preparing')?'preparing':'order_in_progress'):orders.length?'awaiting_payment':'occupied';
         return {...t,activeSessionId:undefined,status,session:session?{id:session.id,openedAt:session.openedAt}:null,orderCount:orders.length};
       });
       return out(res,200,{tables});
@@ -619,8 +619,9 @@ const server=http.createServer(async(req,res)=>{
       if(!t)throw Object.assign(new Error('Table not found'),{code:404});
       const session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.tableId===t.id&&x.active);
       if(!session)throw Object.assign(new Error('This table has no active session'),{code:409});
-      const openOrders=db.orders.filter(o=>o.rid===r.id&&o.tableSessionId===session.id&&o.status!=='done');
+      const sessionOrders=db.orders.filter(o=>o.rid===r.id&&o.tableSessionId===session.id),openOrders=sessionOrders.filter(o=>o.status!=='done');
       if(openOrders.length)throw Object.assign(new Error('Complete all active orders before closing this table'),{code:409});
+      if(sessionOrders.length&&b.paymentConfirmed!==true)throw Object.assign(new Error('Confirm that the restaurant has received payment before closing this table'),{code:409});
       session.active=false;session.closedAt=Date.now();t.activeSessionId=null;t.manualStatus='cleaning';await save();return out(res,200,{ok:true,status:'cleaning'});
     }
     if(p==='/api/me/table/status'&&req.method==='POST'){
