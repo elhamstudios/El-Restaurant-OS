@@ -588,7 +588,7 @@ const server=http.createServer(async(req,res)=>{
         const orders=session?db.orders.filter(o=>o.rid===r.id&&o.tableSessionId===session.id):[];
         const hasOpenOrders=orders.some(o=>o.status!=='done');
         const status=t.manualStatus==='cleaning'&&!session?'cleaning':!session?'available':hasOpenOrders?(orders.some(o=>o.status==='preparing')?'preparing':'order_in_progress'):'occupied';
-        return {...t,token:undefined,activeSessionId:undefined,status,session:session?{id:session.id,openedAt:session.openedAt}:null,orderCount:orders.length};
+        return {...t,activeSessionId:undefined,status,session:session?{id:session.id,openedAt:session.openedAt}:null,orderCount:orders.length};
       });
       return out(res,200,{tables});
     }
