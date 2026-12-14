@@ -3,7 +3,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),crypto=require(
 const PORT=process.env.PORT||3000,KEY=process.env.GROQ_API_KEY,MODEL=process.env.GROQ_MODEL||'llama-3.3-70b-versatile';
 const DIR=process.env.DATA_DIR||path.join(__dirname,'data');
 const F=path.join(DIR,'db.json');
-let db={restaurants:{},customers:[],orders:[],reviews:[],payments:[],passwordResets:[],deviceAccounts:{},staff:[],staffInvites:[],inventory:[],secret:crypto.randomBytes(32).toString('hex')};
+let db={restaurants:{},customers:[],orders:[],reviews:[],payments:[],passwordResets:[],deviceAccounts:{},staff:[],staffInvites:[],inventory:[],tables:[],tableSessions:[],secret:crypto.randomBytes(32).toString('hex')};
 let SECRET=process.env.SECRET||'';
 // Storage: Supabase (free, persistent) when SUPABASE_URL + SUPABASE_KEY are set, otherwise a local file.
 const SBU=(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_KEY,SB=SBU&&SBK;
@@ -41,7 +41,7 @@ const save=()=>{
 async function init(){
   if(SB){const r=await fetch(SBU+'/rest/v1/store?id=eq.1&select=data',{headers:SH});if(!r.ok)throw new Error('Supabase load failed '+r.status+' '+await r.text());const j=await r.json();if(j[0]&&j[0].data)db={...db,...j[0].data}}
   else try{db={...db,...JSON.parse(fs.readFileSync(F,'utf8'))}}catch{}
-  db.passwordResets=Array.isArray(db.passwordResets)?db.passwordResets:[];db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];db.expenses=Array.isArray(db.expenses)?db.expenses:[];db.departments=Array.isArray(db.departments)?db.departments:[];db.positions=Array.isArray(db.positions)?db.positions:[];db.tasks=Array.isArray(db.tasks)?db.tasks:[];db.attendance=Array.isArray(db.attendance)?db.attendance:[];db.performanceReviews=Array.isArray(db.performanceReviews)?db.performanceReviews:[];db.messages=Array.isArray(db.messages)?db.messages:[];db.inventory=Array.isArray(db.inventory)?db.inventory:[];
+  db.passwordResets=Array.isArray(db.passwordResets)?db.passwordResets:[];db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];db.expenses=Array.isArray(db.expenses)?db.expenses:[];db.departments=Array.isArray(db.departments)?db.departments:[];db.positions=Array.isArray(db.positions)?db.positions:[];db.tasks=Array.isArray(db.tasks)?db.tasks:[];db.attendance=Array.isArray(db.attendance)?db.attendance:[];db.performanceReviews=Array.isArray(db.performanceReviews)?db.performanceReviews:[];db.messages=Array.isArray(db.messages)?db.messages:[];db.inventory=Array.isArray(db.inventory)?db.inventory:[];db.tables=Array.isArray(db.tables)?db.tables:[];db.tableSessions=Array.isArray(db.tableSessions)?db.tableSessions:[];
   SECRET=SECRET||db.secret;await save();
 }
 const id=()=>crypto.randomBytes(6).toString('hex');
@@ -560,7 +560,7 @@ const server=http.createServer(async(req,res)=>{
       if(!checkPw(String(b.current||''),r.pw))throw new Error('Current password is wrong');if(String(b.next||'').length<8)throw new Error('New password must be at least 8 characters');
       r.pw=hashPw(String(b.next));r.tokenVersion=(Number(r.tokenVersion)||0)+1;await save();return out(res,200,{ok:true})}
     if(p==='/api/me/delete'&&req.method==='POST'){const r=auth();if(!checkPw(String(b.password||''),r.pw))throw new Error('Password is wrong');
-      delete db.restaurants[r.id];for(const k of['customers','orders','reviews','expenses','staff','staffInvites','inventory','departments','positions','tasks','attendance','performanceReviews','messages','passwordResets'])db[k]=db[k].filter(x=>x.rid!==r.id);for(const [hash,ids] of Object.entries(db.deviceAccounts||{})){const remaining=ids.filter(x=>x!==r.id);if(remaining.length)db.deviceAccounts[hash]=remaining;else delete db.deviceAccounts[hash]}await save();return out(res,200,{ok:true})}
+      delete db.restaurants[r.id];for(const k of['customers','orders','reviews','expenses','staff','staffInvites','inventory','departments','positions','tasks','attendance','performanceReviews','messages','passwordResets','tables','tableSessions'])db[k]=db[k].filter(x=>x.rid!==r.id);for(const [hash,ids] of Object.entries(db.deviceAccounts||{})){const remaining=ids.filter(x=>x!==r.id);if(remaining.length)db.deviceAccounts[hash]=remaining;else delete db.deviceAccounts[hash]}await save();return out(res,200,{ok:true})}
     if(p==='/api/me/finance'&&req.method==='GET'){
       const r=ownerOnly(),expenses=db.expenses.filter(x=>x.rid===r.id).slice().sort((a,b)=>(b.created||0)-(a.created||0));
       const completed=db.orders.filter(o=>o.rid===r.id&&o.status==='done');
@@ -581,6 +581,55 @@ const server=http.createServer(async(req,res)=>{
       const r=ownerOnly(),index=db.expenses.findIndex(x=>x.id===str(b.id,40)&&x.rid===r.id);
       if(index<0)throw Object.assign(new Error('Expense record not found'),{code:404});
       db.expenses.splice(index,1);await save();return out(res,200,{ok:true});
+    }
+    if(p==='/api/me/tables'&&req.method==='GET'){
+      const r=ownerOnly(),tables=db.tables.filter(t=>t.rid===r.id&&t.active!==false).map(t=>{
+        const session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.tableId===t.id&&x.active);
+        const orders=session?db.orders.filter(o=>o.rid===r.id&&o.tableSessionId===session.id):[];
+        const hasOpenOrders=orders.some(o=>o.status!=='done');
+        const status=t.manualStatus==='cleaning'&&!session?'cleaning':!session?'available':hasOpenOrders?(orders.some(o=>o.status==='preparing')?'preparing':'order_in_progress'):orders.length?'awaiting_payment':'occupied';
+        return {...t,activeSessionId:undefined,status,session:session?{id:session.id,openedAt:session.openedAt}:null,orderCount:orders.length};
+      });
+      return out(res,200,{tables});
+    }
+    if(p==='/api/me/tables'&&req.method==='POST'){
+      const r=ownerOnly(),name=str(b.name,40);
+      if(!name)throw new Error('Enter a table name');
+      if(db.tables.filter(t=>t.rid===r.id&&t.active!==false).length>=100)throw new Error('A restaurant can have up to 100 active tables');
+      if(db.tables.some(t=>t.rid===r.id&&t.active!==false&&t.name.toLowerCase()===name.toLowerCase()))throw new Error('A table with that name already exists');
+      const table={id:id(),rid:r.id,name,token:crypto.randomBytes(24).toString('hex'),active:true,manualStatus:'available',activeSessionId:null,created:Date.now()};
+      db.tables.push(table);await save();return out(res,201,{ok:true,table:{id:table.id,name:table.name,active:table.active,status:'available'}});
+    }
+    if(p==='/api/me/table/update'&&req.method==='POST'){
+      const r=ownerOnly(),t=db.tables.find(x=>x.id===str(b.id,40)&&x.rid===r.id&&x.active!==false);
+      if(!t)throw Object.assign(new Error('Table not found'),{code:404});
+      const name=str(b.name,40);
+      if(!name)throw new Error('Enter a table name');
+      if(db.tables.some(x=>x.rid===r.id&&x.id!==t.id&&x.active!==false&&x.name.toLowerCase()===name.toLowerCase()))throw new Error('A table with that name already exists');
+      t.name=name;await save();return out(res,200,{ok:true});
+    }
+    if(p==='/api/me/table/deactivate'&&req.method==='POST'){
+      const r=ownerOnly(),t=db.tables.find(x=>x.id===str(b.id,40)&&x.rid===r.id&&x.active!==false);
+      if(!t)throw Object.assign(new Error('Table not found'),{code:404});
+      if(t.activeSessionId&&db.tableSessions.some(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.active))throw Object.assign(new Error('Close the active table session before deactivating this table'),{code:409});
+      t.active=false;t.token=null;await save();return out(res,200,{ok:true});
+    }
+    if(p==='/api/me/table/close'&&req.method==='POST'){
+      const r=ownerOnly(),t=db.tables.find(x=>x.id===str(b.id,40)&&x.rid===r.id&&x.active!==false);
+      if(!t)throw Object.assign(new Error('Table not found'),{code:404});
+      const session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.tableId===t.id&&x.active);
+      if(!session)throw Object.assign(new Error('This table has no active session'),{code:409});
+      const sessionOrders=db.orders.filter(o=>o.rid===r.id&&o.tableSessionId===session.id),openOrders=sessionOrders.filter(o=>o.status!=='done');
+      if(openOrders.length)throw Object.assign(new Error('Complete all active orders before closing this table'),{code:409});
+      if(sessionOrders.length&&b.paymentConfirmed!==true)throw Object.assign(new Error('Confirm that the restaurant has received payment before closing this table'),{code:409});
+      session.active=false;session.closedAt=Date.now();t.activeSessionId=null;t.manualStatus='cleaning';await save();return out(res,200,{ok:true,status:'cleaning'});
+    }
+    if(p==='/api/me/table/status'&&req.method==='POST'){
+      const r=ownerOnly(),t=db.tables.find(x=>x.id===str(b.id,40)&&x.rid===r.id&&x.active!==false),status=str(b.status,20);
+      if(!t)throw Object.assign(new Error('Table not found'),{code:404});
+      if(!['available','cleaning'].includes(status))throw new Error('Choose Available or Cleaning');
+      if(t.activeSessionId&&db.tableSessions.some(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.active)&&status==='available')throw Object.assign(new Error('Close the active session before marking this table available'),{code:409});
+      t.manualStatus=status;await save();return out(res,200,{ok:true,status});
     }
     if(p==='/api/me/data'){const r=auth();return out(res,200,{customers:db.customers.filter(c=>c.rid===r.id).reverse(),orders:db.orders.filter(o=>o.rid===r.id).reverse().slice(0,200),reviews:db.reviews.filter(x=>x.rid===r.id).reverse()})}
     if(p==='/api/me/redeem'&&req.method==='POST'){const r=auth();const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
@@ -603,6 +652,16 @@ const server=http.createServer(async(req,res)=>{
         return out(res,200,{code:c.code,name:c.name,expires:c.expires,redeemed:c.redeemed,points:c.points});
       }
       if(act==='chat'){if(limited(ip,30))throw Object.assign(new Error('Slow down a little'),{code:429});return out(res,200,await chat(r,b.messages))}
+      if(act==='table'&&req.method==='GET'){
+        const token=str(u.searchParams.get('token'),100);
+        if(!/^[a-f0-9]{48}$/i.test(token))throw Object.assign(new Error('This table QR code is invalid'),{code:404});
+        const t=db.tables.find(x=>x.rid===r.id&&x.token===token&&x.active!==false);
+        if(!t)throw Object.assign(new Error('This table QR code is no longer active'),{code:404});
+        if(t.manualStatus==='cleaning'&&!t.activeSessionId)throw Object.assign(new Error('This table is being prepared. Please ask a staff member for help.'),{code:409});
+        let session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.tableId===t.id&&x.active);
+        if(!session){session={id:id(),rid:r.id,tableId:t.id,active:true,openedAt:Date.now(),closedAt:null};db.tableSessions.push(session);t.activeSessionId=session.id;t.manualStatus='available';await save()}
+        return out(res,200,{ok:true,table:{name:t.name},sessionId:session.id});
+      }
       if(act==='order'){
         if(r.ordersOpen===false)throw new Error('Sorry, we are not taking orders right now');
         const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
@@ -615,8 +674,17 @@ const server=http.createServer(async(req,res)=>{
         const itemsTotal=+items.reduce((sum,i)=>sum+i.price*i.qty,0).toFixed(2),orderId=id();
         let appliedReferralReward=null,discount=0;
         if(c&&Array.isArray(c.referralRewards)){const reward=c.referralRewards.find(x=>!x.redeemedAt&&!x.reservedOrderId&&Number(x.value)>0);if(reward){discount=reward.type==='percent'?+(itemsTotal*Math.min(100,Number(reward.value))/100).toFixed(2):Math.min(itemsTotal,Number(reward.value));discount=+Math.max(0,discount).toFixed(2);if(discount>0){reward.reservedOrderId=orderId;appliedReferralReward={type:reward.type,value:reward.value,discount};}}}
+        let orderTable=str(b.table,20),tableId=null,tableSessionId=null;
+        const tableToken=str(b.tableToken,100);
+        if(tableToken){
+          if(!/^[a-f0-9]{48}$/i.test(tableToken))throw Object.assign(new Error('This table QR code is invalid'),{code:404});
+          const table=db.tables.find(x=>x.rid===r.id&&x.token===tableToken&&x.active!==false);
+          const session=table&&db.tableSessions.find(x=>x.id===table.activeSessionId&&x.rid===r.id&&x.tableId===table.id&&x.active);
+          if(!table||!session)throw Object.assign(new Error('Scan the table QR code again to start your table session'),{code:409});
+          orderTable=table.name;tableId=table.id;tableSessionId=session.id;
+        }
         const receiptToken=crypto.randomBytes(32).toString('hex');
-        const o={id:orderId,rid:r.id,customer:c?c.name:'Guest',phone:buyerPhone||'',code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,subtotal:itemsTotal,discount,total:+(itemsTotal-discount).toFixed(2),appliedReferralReward,status:'new',created:Date.now(),receiptTokenHash:crypto.createHash('sha256').update(receiptToken).digest('hex'),customerConfirmedAt:null,referralReferrerId:referralCode?referrer.id:null,referralCode:referralCode||'',referralRewardSnapshot:referralCode?{type:r.referralReward.type==='percent'?'percent':'fixed',value:Number(r.referralReward.value)}:null,referralRewardIssued:false};
+        const o={id:orderId,rid:r.id,customer:c?c.name:'Guest',phone:buyerPhone||'',code:c?c.code:'',table:orderTable,tableId,tableSessionId,note:str(b.note,200),items,subtotal:itemsTotal,discount,total:+(itemsTotal-discount).toFixed(2),appliedReferralReward,status:'new',created:Date.now(),receiptTokenHash:crypto.createHash('sha256').update(receiptToken).digest('hex'),customerConfirmedAt:null,referralReferrerId:referralCode?referrer.id:null,referralCode:referralCode||'',referralRewardSnapshot:referralCode?{type:r.referralReward.type==='percent'?'percent':'fixed',value:Number(r.referralReward.value)}:null,referralRewardIssued:false};
         db.orders.push(o);if(c)c.points+=50;await save();return out(res,200,{ok:true,id:o.id,receiptToken,total:o.total,subtotal:o.subtotal,discount:o.discount,appliedReferralReward,points:c?c.points:0});
       }
       if(act==='track'&&req.method==='GET'){
