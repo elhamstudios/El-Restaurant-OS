@@ -697,7 +697,7 @@ const server=http.createServer(async(req,res)=>{
           {q:'Which instrument has keys, pedals and strings?',a:['Guitar','Piano','Violin','Flute'],correct:1},
           {q:'What is the capital city of Japan?',a:['Seoul','Beijing','Tokyo','Bangkok'],correct:2}
         ];
-        const publicState=(g,player)=>({id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,questionEndsAt:g.questionEndsAt,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal'});
+        const publicState=(g,player)=>({id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'||g.status==='reveal'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,questionEndsAt:g.questionEndsAt,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal'});
         if(action==='create'){
           const scope=b.scope==='table'?'table':'restaurant',tableSessionId=str(b.tableSessionId,40);
           let tableName='';
