@@ -686,7 +686,7 @@ const server=http.createServer(async(req,res)=>{
       }
       if(act==='game'&&req.method==='POST'){
         if(limited(ip,40))throw Object.assign(new Error('Please slow down'),{code:429});
-        const action=str(b.action,12),playerName=str(b.name,24)||'Guest',code=str(b.code,8).toUpperCase();
+        const action=str(b.action,24),playerName=str(b.name,24)||'Guest',code=str(b.code,8).toUpperCase();
         const questions=[
           {q:'Which planet is known as the Red Planet?',a:['Venus','Mars','Jupiter','Mercury'],correct:1},
           {q:'How many sides does a hexagon have?',a:['Five','Six','Seven','Eight'],correct:1},
@@ -744,7 +744,7 @@ const server=http.createServer(async(req,res)=>{
         const player=g&&g.players.find(x=>x.token===token);if(!g||!player)throw Object.assign(new Error('Game session expired'),{code:401});
         if(g.status==='playing'&&Date.now()>=g.questionEndsAt){g.status='reveal';g.revealCorrect=g.questions[g.round].correct;g.revealAt=Date.now()+3500;await save()}
         if(g.status==='reveal'&&Date.now()>=g.revealAt){if(g.round+1>=g.questions.length)g.status='finished';else{g.round++;g.status='playing';g.questionEndsAt=Date.now()+25000}await save()}
-        const state={id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal',correctAnswer:g.status==='reveal'||g.status==='finished'?g.questions[g.round]?.correct:undefined};
+        const state={id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'||g.status==='reveal'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal',correctAnswer:g.status==='reveal'||g.status==='finished'?g.questions[g.round]?.correct:undefined};
         return out(res,200,{game:state});
       }
       if(act==='chat'){if(limited(ip,30))throw Object.assign(new Error('Slow down a little'),{code:429});return out(res,200,await chat(r,b.messages))}
