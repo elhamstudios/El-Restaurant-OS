@@ -112,6 +112,67 @@ body.cust #app{max-width:none;margin:0;padding:0 0 112px}
 
 .guest-refined{max-width:1040px;margin:0 auto;padding:0 20px 130px}.guest-refined .guest-header{position:relative;padding:22px 0 18px;border-bottom:1px solid var(--line);background:transparent}.guest-refined .guest-menu-main{padding:26px 0}.guest-refined .guest-section-head{margin:0 0 22px}.guest-refined .guest-section-head h2{font-size:clamp(28px,5vw,42px);letter-spacing:-.04em;margin:7px 0}.guest-refined .guest-section-head p{max-width:470px}.guest-refined .menu-category-grid{gap:14px}.guest-refined .menu-category-card{border-radius:17px;overflow:hidden;min-height:220px;background:var(--card);border:1px solid var(--line);box-shadow:none}.guest-refined .menu-category-art{height:145px}.guest-refined .menu-category-info{padding:14px 16px}.guest-refined .menu-category-info em{display:none}.guest-refined .guest-dish-row{padding:16px 0}.guest-refined .guest-footer{padding:25px 0;color:var(--m);font-size:10px;letter-spacing:.14em}.guest-table-pill{font-size:10px;letter-spacing:.12em;padding:8px 10px;border:1px solid var(--line);border-radius:30px}.guest-chat-fab{position:fixed;z-index:79;left:16px;bottom:116px;border:1px solid var(--line);border-radius:999px;padding:12px 16px;background:var(--card);color:var(--t);font-weight:700;box-shadow:0 8px 25px #0003}.guest-play-fab{bottom:116px}.guest-chat-panel{display:none;position:fixed;z-index:110;left:16px;bottom:174px;width:min(390px,calc(100vw - 32px));max-height:60vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:15px;box-shadow:0 18px 55px #0007}.guest-chat-panel.open{display:block}.guest-chat-close{float:right;background:transparent;border:0;color:var(--m);font-size:22px}.guest-chat-panel .guest-chat{max-height:36vh;overflow:auto}.guest-chat-panel .ask{display:flex;gap:7px;margin-top:12px}.guest-chat-panel .ask input{min-width:0;flex:1}.guest-order-bar:has(#cartbar:empty){display:none}
 @media(max-width:600px){.guest-refined{padding:0 14px 120px}.guest-refined .guest-header{padding:15px 0}.guest-refined .guest-menu-main{padding:21px 0}.guest-refined .menu-category-card{min-height:195px}.guest-refined .menu-category-art{height:125px}.guest-chat-fab{left:12px;bottom:108px}.guest-play-fab{right:12px;bottom:108px}.guest-chat-panel{left:12px;bottom:160px;width:calc(100vw - 24px)}}
+
+/* ELHAM guest experience — quiet, editorial restaurant menu */
+body.cust{background:var(--bg);color:var(--text)}
+body.cust #app{padding-bottom:96px}
+.guest-refined{max-width:900px;padding:0 28px 120px}
+.guest-refined .guest-header{padding:22px 0 18px;border-bottom:1px solid var(--line)}
+.guest-refined .guest-brand img{width:42px;height:42px;border-radius:50%;object-fit:cover}
+.guest-refined .guest-brand-mark{width:42px;height:42px;border-radius:50%;box-shadow:none}
+.guest-refined .guest-brand b{font-size:13px;letter-spacing:.01em}
+.guest-refined .guest-brand small{font-size:10px;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.guest-refined .guest-header-actions{gap:8px}
+.guest-refined .guest-reward{font-size:10px;padding:8px 11px;background:transparent}
+.guest-menu-intro{padding:48px 0 27px}
+.guest-menu-intro .guest-kicker{font-size:9px;letter-spacing:.2em}
+.guest-menu-intro h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(42px,7vw,64px);font-weight:400;letter-spacing:-.055em;line-height:1;margin:12px 0 10px;color:var(--text)}
+.guest-menu-intro h1 span{color:var(--p)}
+.guest-menu-intro p{font-size:13px;color:var(--muted);margin:0;line-height:1.65;max-width:520px}
+.guest-category-nav{display:flex;gap:8px;overflow-x:auto;padding:0 0 15px;margin:0 0 14px;border-bottom:1px solid var(--line);scrollbar-width:none}
+.guest-category-nav::-webkit-scrollbar{display:none}
+.guest-category-tab{flex:none;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);padding:9px 15px;font-size:11px;font-weight:650;white-space:nowrap}
+.guest-category-tab.active{background:var(--text);border-color:var(--text);color:var(--bg)}
+.guest-menu-group{margin:27px 0 0}
+.guest-menu-group-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 10px}
+.guest-menu-group-head h3{font-family:Georgia,"Times New Roman",serif;font-size:23px;font-weight:400;letter-spacing:-.025em;margin:0}
+.guest-menu-group-head span{font-size:10px;color:var(--muted)}
+.guest-refined .guest-dishes{border:0;border-radius:0;padding:0;background:transparent}
+.guest-refined .guest-dish-row{display:flex;gap:16px;padding:17px 0;border-bottom:1px solid var(--line);align-items:center}
+.guest-refined .guest-dish-row:last-child{border-bottom:0}
+.guest-refined .guest-dish-row .dimg,.guest-refined .guest-dish-placeholder{width:104px;height:94px;border-radius:8px;object-fit:cover;flex:none}
+.guest-refined .guest-dish-placeholder{background:var(--chip)}
+.guest-refined .guest-dish-copy>b{font-size:14px;font-weight:700;letter-spacing:-.01em}
+.guest-refined .guest-dish-copy .m{font-size:11px;line-height:1.55;margin:5px 0 8px;color:var(--muted)}
+.guest-refined .guest-dish-copy strong{font-size:12px;font-weight:750}
+.guest-refined .guest-dish-row .add{width:31px;height:31px;border-radius:50%;font-size:18px;flex:none}
+.guest-empty-menu{padding:36px 0;color:var(--muted);font-size:13px}
+.guest-refined .guest-footer{padding:35px 0 10px;font-size:9px;letter-spacing:.13em}
+.guest-refined .guest-footer span{color:var(--p);padding:0 4px}
+.guest-chat-fab{left:18px;bottom:112px;padding:10px 14px;font-size:11px;box-shadow:0 5px 18px #0002}
+.guest-chat-fab span{display:inline-grid;place-items:center;width:17px;height:17px;border:1px solid currentColor;border-radius:50%;margin-right:5px}
+.guest-play-fab{right:18px;bottom:112px;padding:10px 14px;font-size:10px;letter-spacing:.02em;box-shadow:0 5px 18px #0002}
+.guest-play-fab span{font-size:9px}
+.guest-chat-panel{border-radius:12px;box-shadow:0 14px 45px #0003}
+.guest-assistant-heading{display:flex;flex-direction:column;gap:5px;margin:7px 0 14px}
+.guest-assistant-heading b{font-family:Georgia,"Times New Roman",serif;font-size:21px;font-weight:400}
+.guest-order-bar{width:min(100%,900px);padding:8px 18px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%)}
+.guest-order-bar .cart{border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:0 8px 28px #0002;padding:11px 14px}
+@media(max-width:600px){
+ .guest-refined{padding:0 17px 115px}
+ .guest-refined .guest-header{padding:14px 0}
+ .guest-menu-intro{padding:36px 0 22px}
+ .guest-menu-intro h1{font-size:46px}
+ .guest-refined .guest-dish-row{gap:12px;padding:14px 0}
+ .guest-refined .guest-dish-row .dimg,.guest-refined .guest-dish-placeholder{width:84px;height:82px}
+ .guest-refined .guest-dish-copy>b{font-size:13px}
+ .guest-refined .guest-dish-copy .m{font-size:10px}
+ .guest-chat-fab{left:10px;bottom:106px}
+ .guest-play-fab{right:10px;bottom:106px}
+ .guest-chat-panel{left:10px;bottom:158px;width:calc(100vw - 20px)}
+ .guest-order-bar{width:100%;padding-left:10px;padding-right:10px}
+}
+
 </style></head><body><div id="toast"></div><div id="app"></div>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -418,16 +479,30 @@ function menu(){
  customerCategories=[];
  (r.menu||[]).forEach(i=>{const label=String(i.category||'Other').trim()||'Other',key=label.toLocaleLowerCase();if(!customerCategories.some(x=>x.key===key))customerCategories.push({key,label})});
  const categoryItems=cat=>r.menu.map((item,index)=>({item,index})).filter(x=>(String(x.item.category||'Other').trim()||'Other').toLocaleLowerCase()===cat.key);
- const iconFor=label=>{const x=label.toLowerCase();if(x.includes('appet')||x.includes('starter'))return '🥗';if(x.includes('main')||x.includes('course'))return '🍽️';if(x.includes('burger'))return '🍔';if(x.includes('pizza'))return '🍕';if(x.includes('drink')||x.includes('beverage'))return '🥤';if(x.includes('dessert')||x.includes('sweet'))return '🍰';if(x.includes('salad'))return '🥑';if(x.includes('seafood')||x.includes('fish'))return '🐟';if(x.includes('pasta'))return '🍝';if(x.includes('breakfast'))return '🥞';return '🍴'};
  const selected=customerCategories.find(x=>x.key===activeMenuCategory)||null;
- const catCards=customerCategories.map((cat,index)=>{const items=categoryItems(cat),featured=items.find(x=>x.item.img)?.item||items[0]?.item;return `<button class="menu-category-card" onclick="browseCategory(${index})"><span class="menu-category-art">${featured?.img?`<img src="${esc(featured.img)}" alt="">`:`<span>${iconFor(cat.label)}</span>`}</span><span class="menu-category-info"><b>${esc(cat.label)}</b><small>${items.length} ${items.length===1?'dish':'dishes'}</small><em>Explore category <span>→</span></em></span></button>`}).join('');
- const content=selected?`<section class="guest-section-head"><button class="menu-back" onclick="browseCategory(-1)">← All categories</button><div class="guest-kicker">EXPLORE THE MENU</div><h2>${esc(selected.label)}</h2><p>Discover our ${esc(selected.label.toLowerCase())} selection.</p></section><div class="guest-dishes">${categoryItems(selected).map(x=>row(x.item,x.index)).join('')||'<p class="m">No dishes in this category yet.</p>'}</div>`:`<section class="guest-section-head"><div class="guest-kicker">MADE FRESH FOR YOU</div><h2>Explore our menu</h2><p>Choose a category to discover what we're serving.</p></section><div class="menu-category-grid">${catCards||'<p class="m">The menu has not been added yet.</p>'}</div>`;
- app.innerHTML='<div class="guest-page guest-refined"><header class="guest-header"><div class="guest-brand">'+(r.logo?'<img src="'+esc(r.logo)+'" alt="">':'<span class="guest-brand-mark">E</span>')+'<div><b>'+esc(r.name)+'</b><small>'+esc(r.tagline||'')+'</small></div></div><div class="guest-header-actions">'+(tableName?'<span class="guest-table-pill">TABLE '+esc(tableName)+'</span>':'<span class="guest-open">● OPEN</span>')+(cust?'<button class="guest-reward" onclick="reward()">🎁 '+esc(cust.code)+'</button>':'')+'</div></header><main class="guest-menu-main">'+content+'</main><div id="guest-chat-panel" class="guest-chat-panel"><button class="guest-chat-close" onclick="toggleMenuChat()">×</button><div id="chat" class="guest-chat">'+msgs.map(bub).join('')+'</div><div class="ask"><input id="q" placeholder="Ask about the menu…" onkeydown="if(event.key===\'Enter\')ask()"><button onclick="ask()">↑</button></div></div><footer class="guest-footer">POWERED BY ELHAM</footer></div><button class="guest-chat-fab" onclick="toggleMenuChat()">Ask the menu</button><button class="guest-play-fab" onclick="openPlay()" aria-label="Play '+esc(r.name)+' game"><span>▶</span><b>PLAY</b></button><div class="bar guest-order-bar"><div id="cartbar"></div></div>';
+ const categoryNav=[{key:'all',label:'All'},...customerCategories].map(cat=>`<button class="guest-category-tab ${(cat.key==='all'&&!selected)||(selected&&selected.key===cat.key)?'active':''}" onclick="browseCategory(${cat.key==='all'?-1:customerCategories.findIndex(x=>x.key===cat.key)})">${esc(cat.label)}</button>`).join('');
+ const groups=(selected?[selected]:customerCategories).map(cat=>{const items=categoryItems(cat);return items.length?`<section class="guest-menu-group"><div class="guest-menu-group-head"><h3>${esc(cat.label)}</h3><span>${items.length} ${items.length===1?'item':'items'}</span></div><div class="guest-dishes">${items.map(x=>row(x.item,x.index)).join('')}</div></section>`:''}).join('');
+ app.innerHTML=`<div class="guest-page guest-refined">
+ <header class="guest-header">
+  <div class="guest-brand">${r.logo?`<img src="${esc(r.logo)}" alt="">`:'<span class="guest-brand-mark">E</span>'}<div><b>${esc(r.name)}</b><small>${esc(r.tagline||'')}</small></div></div>
+  <div class="guest-header-actions">${tableName?`<span class="guest-table-pill">TABLE ${esc(tableName)}</span>`:''}${cust?`<button class="guest-reward" onclick="reward()" aria-label="View reward">Reward · ${esc(cust.code)}</button>`:''}</div>
+ </header>
+ <main class="guest-menu-main">
+  <section class="guest-menu-intro"><div class="guest-kicker">A TASTE OF ${esc(r.name.toUpperCase())}</div><h1>The menu<span>.</span></h1><p>${esc(r.tagline||'Thoughtfully prepared. Made to be enjoyed.')}</p></section>
+  <nav class="guest-category-nav" aria-label="Menu categories">${categoryNav}</nav>
+  ${groups||'<div class="guest-empty-menu">Our menu is being prepared. Please check back shortly.</div>'}
+ </main>
+ <div id="guest-chat-panel" class="guest-chat-panel"><button class="guest-chat-close" onclick="toggleMenuChat()" aria-label="Close menu assistant">×</button><div class="guest-assistant-heading"><span class="guest-kicker">ELHAM ASSISTANT</span><b>Need a recommendation?</b></div><div id="chat" class="guest-chat">${msgs.map(bub).join('')}</div><div class="ask"><input id="q" placeholder="Ask about a dish…" onkeydown="if(event.key==='Enter')ask()"><button onclick="ask()" aria-label="Send question">↑</button></div></div>
+ <footer class="guest-footer">HOSPITALITY, MADE SIMPLE <span>·</span> POWERED BY ELHAM</footer>
+ </div>
+ <button class="guest-chat-fab" onclick="toggleMenuChat()"><span>?</span> Ask us</button>
+ <button class="guest-play-fab" onclick="openPlay()" aria-label="Play ${esc(r.name)}'s game"><span>▶</span><b>Play while you wait</b></button>
+ <div class="bar guest-order-bar"><div id="cartbar"></div></div>`;
  cartBar()
 }
 function toggleMenuChat(){const e=document.getElementById('guest-chat-panel');if(!e)return;e.classList.toggle('open');if(e.classList.contains('open'))setTimeout(()=>document.getElementById('q')?.focus(),50)}
 function browseCategory(index){activeMenuCategory=index<0?null:customerCategories[index]?.key||null;menu();window.scrollTo({top:0,behavior:'smooth'})}
-const row=(i,k)=>`<article class="item guest-dish-row">${i.img?`<img class="dimg" src="${esc(i.img)}" alt="${esc(i.name)}">`:`<div class="guest-dish-placeholder">🍽️</div>`}<div class="guest-dish-copy"><b>${esc(i.name)}</b>${i.allergens?` <span class="pill">${esc(i.allergens)}</span>`:''}<div class="m">${esc(i.desc||'')}</div><strong>${money(i.price)}</strong></div><button class="add" aria-label="Add ${esc(i.name)}" onclick="add(${k})">+</button></article>`;
+const row=(i,k)=>`<article class="item guest-dish-row">${i.img?`<img class="dimg" src="${esc(i.img)}" alt="${esc(i.name)}" loading="lazy">`:'<div class="guest-dish-placeholder" aria-hidden="true"></div>'}<div class="guest-dish-copy"><b>${esc(i.name)}</b>${i.allergens?` <span class="pill">${esc(i.allergens)}</span>`:''}<div class="m">${esc(i.desc||'')}</div><strong>${money(i.price)}</strong></div><button class="add" aria-label="Add ${esc(i.name)} to order" onclick="add(${k})">+</button></article>`
 const bub=x=>`<div class="bub ${x.role==='user'?'u':'a'}">${esc(x.content)}${(x.items||[]).map(n=>{const k=r.menu.findIndex(i=>i.name===n);return k<0?'':`<div class="card" style="margin:8px 0 0;padding:8px 12px">${row(r.menu[k],k)}</div>`}).join('')}</div>`;
 function add(k){const n=r.menu[k].name;cart[n]=(cart[n]||0)+1;cartBar();toast('Added '+n)}
 function cartBar(){const e=$('#cartbar');if(!e)return;const n=Object.values(cart).reduce((a,b)=>a+b,0);if(!n){e.innerHTML='';return}
