@@ -708,10 +708,10 @@ const server=http.createServer(async(req,res)=>{
         if(action==='join-restaurant'||action==='join-table'){
           const scope=action==='join-table'?'table':'restaurant',tableSessionId=str(b.tableSessionId,40);
           if(scope==='table'&&!db.tableSessions.some(x=>x.id===tableSessionId&&x.rid===r.id&&x.active))throw Object.assign(new Error('Scan your table QR code first'),{code:409});
-          let g=db.games.filter(x=>x.rid===r.id&&x.scope===scope&&x.status==='lobby'&&Date.now()-x.created<20*60e3&&(scope!=='table'||x.tableSessionId===tableSessionId)).sort((x,y)=>y.created-x.created)[0];
+          let g=db.games.filter(x=>x.rid===r.id&&x.scope===scope&&x.status==='lobby'&&x.players.length<50&&Date.now()-x.created<20*60e3&&(scope!=='table'||x.tableSessionId===tableSessionId)).sort((x,y)=>y.created-x.created)[0];
           if(!g){let tableName='';if(scope==='table'){const session=db.tableSessions.find(x=>x.id===tableSessionId&&x.rid===r.id),t=db.tables.find(x=>x.id===session.tableId&&x.rid===r.id);tableName=t?.name||''}
             g={id:id(),rid:r.id,code:crypto.randomBytes(3).toString('hex').toUpperCase(),scope,tableSessionId,tableName,hostId:'',status:'lobby',round:0,questions:questions.slice(0,5).sort(()=>Math.random()-.5),players:[],created:Date.now(),questionEndsAt:null};db.games.push(g)}
-          if(g.players.length>=12)throw new Error('This game is full');
+          if(g.players.length>=50)throw new Error('This game is full');
           const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[]};if(!g.hostId)g.hostId=player.id;g.players.push(player);await save();return out(res,200,{game:publicState(g,player),playerToken:player.token});
         }
         const g=db.games.find(x=>x.rid===r.id&&x.code===code&&Date.now()-x.created<4*3600e3);if(!g)throw Object.assign(new Error('Game not found. Check the code.'),{code:404});
