@@ -456,7 +456,7 @@ async function gameAction(action,extra){const result=await api('/r/'+S+'/game','
 function renderGuestGame(){
  const panel=document.querySelector('#guest_play .guest-play-panel');if(!panel||!guestGame)return;const g=guestGame;let body='';
  if(g.status==='lobby'){
-  body='<p class="m">Players in this match · '+g.players.length+'/50</p><div class="guest-play-code">'+esc(g.code)+'</div><div class="guest-play-roster">'+g.players.map(p=>'<div class="guest-play-score"><span>'+esc(p.name)+(p.id===g.you?' · You':'')+'</span><b>Ready</b></div>').join('')+'</div>'+(g.canStart?'<button class="w" onclick="run(()=>gameAction(\'start\'))">Start game</button>':'<p class="m">Waiting for another player to join…</p>');
+  body='<p class="m">Players in this match · '+g.players.length+'/50</p><div class="guest-play-code">'+esc(g.code)+'</div><div class="guest-play-roster">'+g.players.map(p=>'<div class="guest-play-score"><span>'+esc(p.name)+(p.id===g.you?' · You':'')+'</span><b>Ready</b></div>').join('')+'</div>'+('<p class="m">'+(g.players.length>=2?'Both players connected · Starting game…':'Waiting for one more player to join…')+'</p>');
  }else if(g.status==='playing'){
   const me=g.players.find(p=>p.id===g.you);body='<div class="m">ROUND '+(g.round+1)+' OF '+g.totalRounds+'</div><div class="guest-play-question">'+esc(g.question?.q||'')+'</div>'+(g.question?.options||[]).map((o,i)=>'<button class="guest-play-answer" onclick="run(()=>gameAction(\'answer\',{choice:'+i+'}))" '+(me?.answered?'disabled':'')+'>'+(i+1)+'. '+esc(o)+'</button>').join('')+'<p class="m">'+g.players.filter(p=>p.answered).length+'/'+g.players.length+' players answered</p>';
  }else if(g.status==='reveal'){
