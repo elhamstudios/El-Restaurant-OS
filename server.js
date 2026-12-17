@@ -508,6 +508,18 @@ const server=http.createServer(async(req,res)=>{
       });
       return out(res,200,{tables});
     }
+    if(p==='/api/team/tables'&&req.method==='GET'){
+      const a=actor();if(a.isOwner)throw Object.assign(new Error('Use the owner table workspace'),{code:403});
+      if(!teamCanOrders(a)&&!orgCan(a,'viewTables'))throw Object.assign(new Error('Your position does not have table visibility'),{code:403});
+      const tables=db.tables.filter(t=>t.rid===a.r.id&&t.active!==false).map(t=>{
+        const session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===a.r.id&&x.tableId===t.id&&x.active);
+        const orders=session?db.orders.filter(o=>o.rid===a.r.id&&o.tableSessionId===session.id):[];
+        const open=orders.some(o=>o.status!=='done');
+        const status=t.manualStatus==='cleaning'&&!session?'cleaning':!session?'available':open?(orders.some(o=>o.status==='preparing')?'preparing':'order_in_progress'):orders.length?'awaiting_payment':'occupied';
+        return {id:t.id,name:t.name,status,orderCount:orders.length,openedAt:session?.openedAt||null};
+      });
+      return out(res,200,{tables});
+    }
     if(p==='/api/team/data'&&req.method==='GET'){
       const a=actor();if(a.isOwner)throw Object.assign(new Error('This is a staff-only page'),{code:403});
       if(!teamCanOrders(a)&&!teamCanKitchen(a))throw Object.assign(new Error('Your position does not have order access'),{code:403});
@@ -600,7 +612,7 @@ const server=http.createServer(async(req,res)=>{
         const orders=session?db.orders.filter(o=>o.rid===r.id&&o.tableSessionId===session.id):[];
         const hasOpenOrders=orders.some(o=>o.status!=='done');
         const status=t.manualStatus==='cleaning'&&!session?'cleaning':!session?'available':hasOpenOrders?(orders.some(o=>o.status==='preparing')?'preparing':'order_in_progress'):orders.length?'awaiting_payment':'occupied';
-        return {...t,token:undefined,activeSessionId:undefined,status,session:session?{id:session.id,openedAt:session.openedAt}:null,orderCount:orders.length};
+        return {...t,activeSessionId:undefined,status,session:session?{id:session.id,openedAt:session.openedAt}:null,orderCount:orders.length};
       });
       return out(res,200,{tables});
     }
@@ -685,7 +697,7 @@ const server=http.createServer(async(req,res)=>{
           {q:'Which instrument has keys, pedals and strings?',a:['Guitar','Piano','Violin','Flute'],correct:1},
           {q:'What is the capital city of Japan?',a:['Seoul','Beijing','Tokyo','Bangkok'],correct:2}
         ];
-        const publicState=(g,player)=>({id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,questionEndsAt:g.questionEndsAt,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby'});
+        const publicState=(g,player)=>({id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,questionEndsAt:g.questionEndsAt,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal'});
         if(action==='create'){
           const scope=b.scope==='table'?'table':'restaurant',tableSessionId=str(b.tableSessionId,40);
           let tableName='';
@@ -732,7 +744,7 @@ const server=http.createServer(async(req,res)=>{
         const player=g&&g.players.find(x=>x.token===token);if(!g||!player)throw Object.assign(new Error('Game session expired'),{code:401});
         if(g.status==='playing'&&Date.now()>=g.questionEndsAt){g.status='reveal';g.revealCorrect=g.questions[g.round].correct;g.revealAt=Date.now()+3500;await save()}
         if(g.status==='reveal'&&Date.now()>=g.revealAt){if(g.round+1>=g.questions.length)g.status='finished';else{g.round++;g.status='playing';g.questionEndsAt=Date.now()+25000}await save()}
-        const state={id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',correctAnswer:g.status==='reveal'||g.status==='finished'?g.questions[g.round]?.correct:undefined};
+        const state={id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal',correctAnswer:g.status==='reveal'||g.status==='finished'?g.questions[g.round]?.correct:undefined};
         return out(res,200,{game:state});
       }
       if(act==='chat'){if(limited(ip,30))throw Object.assign(new Error('Slow down a little'),{code:429});return out(res,200,await chat(r,b.messages))}
