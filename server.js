@@ -687,41 +687,61 @@ const server=http.createServer(async(req,res)=>{
       if(act==='game'&&req.method==='POST'){
         if(limited(ip,40))throw Object.assign(new Error('Please slow down'),{code:429});
         const action=str(b.action,24),playerName=str(b.name,24)||'Guest',code=str(b.code,8).toUpperCase();
-        const questions=[
-          {q:'Which planet is known as the Red Planet?',a:['Venus','Mars','Jupiter','Mercury'],correct:1},
-          {q:'How many sides does a hexagon have?',a:['Five','Six','Seven','Eight'],correct:1},
-          {q:'Which ingredient is traditionally used to make guacamole?',a:['Avocado','Cucumber','Peas','Spinach'],correct:0},
-          {q:'What is the largest ocean on Earth?',a:['Atlantic','Indian','Arctic','Pacific'],correct:3},
-          {q:'Which animal is the tallest?',a:['Elephant','Giraffe','Ostrich','Camel'],correct:1},
-          {q:'How many minutes are in two hours?',a:['90','100','120','140'],correct:2},
-          {q:'Which instrument has keys, pedals and strings?',a:['Guitar','Piano','Violin','Flute'],correct:1},
-          {q:'What is the capital city of Japan?',a:['Seoul','Beijing','Tokyo','Bangkok'],correct:2}
-        ];
-        const publicState=(g,player)=>({id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'||g.status==='reveal'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,questionEndsAt:g.questionEndsAt,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal'});
+        const gameModes={
+          trivia:{label:'Restaurant Trivia',questions:[
+            {q:'Which planet is known as the Red Planet?',a:['Venus','Mars','Jupiter','Mercury'],correct:1},
+            {q:'How many sides does a hexagon have?',a:['Five','Six','Seven','Eight'],correct:1},
+            {q:'Which ingredient is traditionally used to make guacamole?',a:['Avocado','Cucumber','Peas','Spinach'],correct:0},
+            {q:'What is the largest ocean on Earth?',a:['Atlantic','Indian','Arctic','Pacific'],correct:3},
+            {q:'Which animal is the tallest?',a:['Elephant','Giraffe','Ostrich','Camel'],correct:1},
+            {q:'How many minutes are in two hours?',a:['90','100','120','140'],correct:2},
+            {q:'Which instrument has keys, pedals and strings?',a:['Guitar','Piano','Violin','Flute'],correct:1},
+            {q:'What is the capital city of Japan?',a:['Seoul','Beijing','Tokyo','Bangkok'],correct:2}
+          ]},
+          food:{label:'Food & Flavour',questions:[
+            {q:'Which herb is the main flavour in traditional pesto?',a:['Mint','Basil','Parsley','Thyme'],correct:1},
+            {q:'Sushi rice is traditionally seasoned with what?',a:['Vinegar','Lemon juice','Soy sauce','Olive oil'],correct:0},
+            {q:'Which cheese is commonly used on a Margherita pizza?',a:['Feta','Cheddar','Mozzarella','Gouda'],correct:2},
+            {q:'What is the main ingredient in hummus?',a:['Lentils','Chickpeas','Butter beans','Peas'],correct:1},
+            {q:'Which spice gives many curries a golden colour?',a:['Turmeric','Cinnamon','Nutmeg','Clove'],correct:0},
+            {q:'Guacamole is mainly made from which fruit?',a:['Mango','Avocado','Papaya','Pear'],correct:1}
+          ]},
+          brain:{label:'Brain Teasers',questions:[
+            {q:'What comes next: 2, 4, 8, 16…?',a:['18','24','30','32'],correct:3},
+            {q:'How many months have 28 days?',a:['One','Six','Eleven','Twelve'],correct:3},
+            {q:'A dozen is equal to…?',a:['10','12','20','24'],correct:1},
+            {q:'Which number is the odd one out?',a:['3','5','8','11'],correct:2},
+            {q:'If today is Monday, what day is it in 10 days?',a:['Wednesday','Thursday','Friday','Saturday'],correct:1},
+            {q:'What has hands but cannot clap?',a:['A clock','A chair','A book','A tree'],correct:0}
+          ]}
+        };
+        const publicState=(g,player)=>({id:g.id,code:g.code,gameType:g.gameType||'trivia',title:r.name+"'s "+(({trivia:'Restaurant Trivia',food:'Food & Flavour',brain:'Brain Teasers'})[g.gameType||'trivia']||'Game'),scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'||g.status==='reveal'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,questionEndsAt:g.questionEndsAt,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby'&&g.players.length>=2,canNext:g.hostId===player.id&&g.status==='reveal'});
+        const prunePlayers=(g,keepToken)=>{const now=Date.now(),before=g.players.length;g.players=g.players.filter(x=>x.token===keepToken||now-(x.lastSeen||g.created)<=20000);if(!g.players.some(x=>x.id===g.hostId))g.hostId=g.players[0]?.id||'';return before!==g.players.length};
         if(action==='create'){
-          const scope=b.scope==='table'?'table':'restaurant',tableSessionId=str(b.tableSessionId,40);
+          const scope=b.scope==='table'?'table':'restaurant',tableSessionId=str(b.tableSessionId,40),gameType=['trivia','food','brain'].includes(b.gameType)?b.gameType:'trivia',gameQuestions=gameModes[gameType].questions;
           let tableName='';
           if(scope==='table'){const session=db.tableSessions.find(x=>x.id===tableSessionId&&x.rid===r.id&&x.active);if(!session)throw Object.assign(new Error('Scan your table QR code before starting a table game'),{code:409});const t=db.tables.find(x=>x.id===session.tableId&&x.rid===r.id);if(!t)throw new Error('Table not found');tableName=t.name}
-          const g={id:id(),rid:r.id,code:crypto.randomBytes(3).toString('hex').toUpperCase(),scope,tableSessionId,tableName,hostId:'',status:'lobby',round:0,questions:questions.slice(0,5).sort(()=>Math.random()-.5),players:[],created:Date.now(),questionEndsAt:null};
-          const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[]};g.hostId=player.id;g.players.push(player);db.games.push(g);db.games=db.games.filter(x=>Date.now()-x.created<4*3600e3);await save();return out(res,201,{game:publicState(g,player),playerToken:player.token});
+          const g={id:id(),rid:r.id,code:crypto.randomBytes(3).toString('hex').toUpperCase(),scope,tableSessionId,tableName,hostId:'',status:'lobby',gameType,round:0,questions:gameQuestions.slice().sort(()=>Math.random()-.5).slice(0,5),players:[],created:Date.now(),questionEndsAt:null};
+          const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[],lastSeen:Date.now()};g.hostId=player.id;g.players.push(player);db.games.push(g);db.games=db.games.filter(x=>Date.now()-x.created<4*3600e3);await save();return out(res,201,{game:publicState(g,player),playerToken:player.token});
         }
         if(action==='join-restaurant'||action==='join-table'){
-          const scope=action==='join-table'?'table':'restaurant',tableSessionId=str(b.tableSessionId,40);
+          const scope=action==='join-table'?'table':'restaurant',tableSessionId=str(b.tableSessionId,40),gameType=['trivia','food','brain'].includes(b.gameType)?b.gameType:'trivia',gameQuestions=gameModes[gameType].questions;
           if(scope==='table'&&!db.tableSessions.some(x=>x.id===tableSessionId&&x.rid===r.id&&x.active))throw Object.assign(new Error('Scan your table QR code first'),{code:409});
-          let g=db.games.filter(x=>x.rid===r.id&&x.scope===scope&&x.status==='lobby'&&x.players.length<50&&Date.now()-x.created<20*60e3&&(scope!=='table'||x.tableSessionId===tableSessionId)).sort((x,y)=>y.created-x.created)[0];
+          let g=db.games.filter(x=>x.rid===r.id&&x.scope===scope&&(x.gameType||'trivia')===gameType&&x.status==='lobby'&&x.players.length<50&&Date.now()-x.created<20*60e3&&(scope!=='table'||x.tableSessionId===tableSessionId)).sort((x,y)=>y.created-x.created)[0];
           if(!g){let tableName='';if(scope==='table'){const session=db.tableSessions.find(x=>x.id===tableSessionId&&x.rid===r.id),t=db.tables.find(x=>x.id===session.tableId&&x.rid===r.id);tableName=t?.name||''}
-            g={id:id(),rid:r.id,code:crypto.randomBytes(3).toString('hex').toUpperCase(),scope,tableSessionId,tableName,hostId:'',status:'lobby',round:0,questions:questions.slice(0,5).sort(()=>Math.random()-.5),players:[],created:Date.now(),questionEndsAt:null};db.games.push(g)}
+            g={id:id(),rid:r.id,code:crypto.randomBytes(3).toString('hex').toUpperCase(),scope,tableSessionId,tableName,hostId:'',status:'lobby',gameType,round:0,questions:gameQuestions.slice().sort(()=>Math.random()-.5).slice(0,5),players:[],created:Date.now(),questionEndsAt:null};db.games.push(g)}
           if(g.players.length>=50)throw new Error('This game is full');
-          const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[]};if(!g.hostId)g.hostId=player.id;g.players.push(player);await save();return out(res,200,{game:publicState(g,player),playerToken:player.token});
+          const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[],lastSeen:Date.now()};if(!g.hostId)g.hostId=player.id;g.players.push(player);await save();return out(res,200,{game:publicState(g,player),playerToken:player.token});
         }
         const g=db.games.find(x=>x.rid===r.id&&x.code===code&&Date.now()-x.created<4*3600e3);if(!g)throw Object.assign(new Error('Game not found. Check the code.'),{code:404});
         if(action==='join'){
           if(g.status!=='lobby')throw Object.assign(new Error('This game has already started'),{code:409});
           if(g.scope==='table'&&str(b.tableSessionId,40)!==g.tableSessionId)throw Object.assign(new Error('This is a different table game'),{code:403});
           if(g.players.length>=12)throw new Error('This game is full');
-          const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[]};g.players.push(player);await save();return out(res,200,{game:publicState(g,player),playerToken:player.token});
+          const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[],lastSeen:Date.now()};g.players.push(player);await save();return out(res,200,{game:publicState(g,player),playerToken:player.token});
         }
-        const playerToken=str(b.playerToken,100),player=g.players.find(x=>x.token===playerToken);if(!player)throw Object.assign(new Error('Game session expired'),{code:401});
+        const playerToken=str(b.playerToken,100),player=g.players.find(x=>x.token===playerToken);if(!player)throw Object.assign(new Error('Game session expired'),{code:401});player.lastSeen=Date.now();prunePlayers(g,player.token);
+        if(action==='leave'){g.players=g.players.filter(x=>x.id!==player.id);if(g.hostId===player.id)g.hostId=g.players[0]?.id||'';if(!g.players.length)db.games=db.games.filter(x=>x!==g);await save();return out(res,200,{ok:true,left:true})}
         if(action==='start'){
           if(g.hostId!==player.id)throw Object.assign(new Error('Only the host can start this game'),{code:403});
           if(g.players.length<2)throw Object.assign(new Error('At least two guests are needed'),{code:409});
@@ -741,10 +761,10 @@ const server=http.createServer(async(req,res)=>{
       }
       if(act==='game'&&req.method==='GET'){
         const code=str(u.searchParams.get('code'),8).toUpperCase(),token=str(u.searchParams.get('token'),100),g=db.games.find(x=>x.rid===r.id&&x.code===code);
-        const player=g&&g.players.find(x=>x.token===token);if(!g||!player)throw Object.assign(new Error('Game session expired'),{code:401});
+        const player=g&&g.players.find(x=>x.token===token);if(!g||!player)throw Object.assign(new Error('Game session expired'),{code:401});player.lastSeen=Date.now();const pruned=prunePlayers(g,player.token);if(pruned)await save();
         if(g.status==='playing'&&Date.now()>=g.questionEndsAt){g.status='reveal';g.revealCorrect=g.questions[g.round].correct;g.revealAt=Date.now()+3500;await save()}
         if(g.status==='reveal'&&Date.now()>=g.revealAt){if(g.round+1>=g.questions.length)g.status='finished';else{g.round++;g.status='playing';g.questionEndsAt=Date.now()+25000}await save()}
-        const state={id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'||g.status==='reveal'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal',correctAnswer:g.status==='reveal'||g.status==='finished'?g.questions[g.round]?.correct:undefined};
+        const state={id:g.id,code:g.code,gameType:g.gameType||'trivia',title:r.name+"'s "+(gameModes[g.gameType||'trivia']?.label||'Game'),scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'||g.status==='reveal'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal',correctAnswer:g.status==='reveal'||g.status==='finished'?g.questions[g.round]?.correct:undefined};
         return out(res,200,{game:state});
       }
       if(act==='chat'){if(limited(ip,30))throw Object.assign(new Error('Slow down a little'),{code:429});return out(res,200,await chat(r,b.messages))}
