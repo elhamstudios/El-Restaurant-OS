@@ -379,7 +379,6 @@ function pTables(){
 }
 
 let guestGame=null,guestGameToken='',guestGamePoll=null;
-let guestGame=null,guestGameToken='',guestGamePoll=null;
 function openPlay(){
  clearInterval(guestGamePoll);guestGame=null;guestGameToken='';
  const tableActions=tableSessionId?`<div class="guest-play-options"><button onclick="run(()=>startGuestGame('join-table','','table'))">Join table match</button><button onclick="run(()=>startGuestGame('create','','table'))">Host table game</button></div>`:'';
