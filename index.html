@@ -36,6 +36,42 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;b
 .dimg{width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none}
 .ph{width:56px;height:56px;border-radius:12px;background:var(--chip);border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;cursor:pointer;position:relative;font-size:20px;overflow:hidden}.ph img{width:100%;height:100%;object-fit:cover}.ph i{position:absolute;top:0;right:0;background:#000b;color:#fff;font-style:normal;font-size:11px;padding:1px 5px;border-bottom-left-radius:8px}
 .logoimg{width:100%;max-width:560px;display:block;margin:0 auto;-webkit-mask-image:radial-gradient(ellipse at center,#000 62%,transparent 100%);mask-image:radial-gradient(ellipse at center,#000 62%,transparent 100%)}
+
+/* ELHAM enterprise workspace refresh — presentation layer only */
+.os-shell{--os-ink:#20212a;--os-muted:#858895;--os-line:#e9eaf0;--os-purple:#7056d9;display:grid;grid-template-columns:248px minmax(0,1fr);min-height:calc(100vh - 0px);background:#f5f6f9;color:var(--os-ink);font-family:Inter,"Instrument Sans",system-ui,sans-serif}
+.os-sidebar{background:#171820;color:#f6f6f8;min-height:100vh;padding:25px 15px 18px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.os-brand{display:flex;align-items:center;gap:11px;padding:0 9px 30px}
+.os-brand-mark{width:38px;height:38px;border-radius:12px;background:linear-gradient(145deg,#a28cff,#6044c7);display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;box-shadow:0 6px 18px #7155d944}
+.os-brand strong{display:block;font-size:12px;letter-spacing:.1em}.os-brand small{display:block;color:#9294a0;font-size:9px;letter-spacing:.17em;margin-top:3px}
+.os-nav-label{font-size:9px;text-transform:uppercase;letter-spacing:.16em;color:#777987;padding:0 11px 10px}
+.os-nav{display:grid;gap:4px}.os-nav button{width:100%;display:flex;align-items:center;gap:11px;text-align:left;border:0;background:transparent;color:#aeb0bb;padding:11px 12px;border-radius:9px;font-size:12px;font-weight:600;transition:background .15s,color .15s}
+.os-nav button:hover{background:#ffffff0c;color:#fff}.os-nav button.active{background:#30294a;color:#fff}.os-nav .os-count{margin-left:auto;background:#4b3d78;color:#eee8ff;padding:2px 7px;border-radius:20px;font-size:10px}
+.os-sidebar-foot{margin-top:auto;border-top:1px solid #30323a;padding:16px 8px 0;color:#a7a9b3;font-size:10px;line-height:1.6}
+.os-main{min-width:0}.os-topbar{height:68px;background:#ffffffed;border-bottom:1px solid #e9eaf0;display:flex;align-items:center;justify-content:space-between;padding:0 30px;position:sticky;top:0;z-index:4;backdrop-filter:blur(12px)}
+.os-crumb{font-size:11px;color:#858895}.os-crumb strong{color:#292a34}.os-top-right{display:flex;align-items:center;gap:10px}.os-status{font-size:10px;color:#18865d;background:#eaf7f1;border:1px solid #d8f0e5;padding:6px 9px;border-radius:20px;font-weight:700}
+.os-workspace{max-width:1600px;margin:0 auto;padding:27px 30px 55px;min-width:0}.os-workspace #pane{min-width:0}
+.os-workspace #pane>.card{background:#fff;border:1px solid #e9eaf0;border-radius:14px;box-shadow:0 5px 22px rgba(25,28,40,.035);padding:19px;margin:0 0 14px;color:#252630}
+.os-workspace #pane .card .card{box-shadow:none;background:#fafbfc;border-color:#eceef2}
+.os-workspace #pane h1,.os-workspace #pane h2,.os-workspace #pane h3{color:#22232c;letter-spacing:-.025em}
+.os-workspace #pane .m{color:#858895;font-size:11px}
+.os-workspace #pane label{color:#6e55d0;font-size:10px;font-weight:700;letter-spacing:.08em}
+.os-workspace #pane input,.os-workspace #pane textarea,.os-workspace #pane select{background:#fbfbfd;border:1px solid #e4e5eb;color:#272833;border-radius:9px;padding:10px 12px}
+.os-workspace #pane input:focus,.os-workspace #pane textarea:focus,.os-workspace #pane select:focus{outline:2px solid #d8d0ff;border-color:#8b75e8}
+.os-workspace #pane button:not(.g){background:#7056d9;color:#fff;border:1px solid #7056d9;border-radius:9px;font-weight:700}
+.os-workspace #pane button.g{background:#fff;color:#555967;border:1px solid #e3e4ea;border-radius:9px}
+.os-workspace #pane button.s{font-size:11px;padding:7px 10px}
+.os-workspace #pane .tabs{display:none}
+.os-workspace #pane table{font-size:12px}
+.os-workspace #pane th{color:#777b88;font-weight:700;background:#fafbfc}
+.os-workspace #pane td,.os-workspace #pane th{border-bottom:1px solid #eceef2;padding:10px 9px}
+.os-workspace #pane .pill{background:#f2efff;border:1px solid #e5dfff;color:#654bc2;font-weight:700}
+.os-workspace #pane .hd{gap:12px}
+.os-workspace #pane .item{border-bottom:1px solid #eceef2}
+.os-signout{background:#fff!important;color:#555967!important;border:1px solid #e3e4ea!important;border-radius:9px!important;padding:8px 12px!important;font-size:11px}
+.os-mobile-title{display:none}
+@media(max-width:900px){.os-shell{grid-template-columns:205px minmax(0,1fr)}.os-workspace{padding:22px 20px 40px}.os-topbar{padding:0 20px}}
+@media(max-width:680px){.os-shell{display:block}.os-sidebar{position:relative;top:auto;height:auto;min-height:0;padding:12px 12px 10px}.os-brand{padding:0 5px 10px}.os-brand-mark{width:32px;height:32px}.os-nav-label,.os-sidebar-foot{display:none}.os-nav{display:flex;overflow-x:auto;gap:5px;padding-bottom:2px;scrollbar-width:none}.os-nav button{white-space:nowrap;width:auto;flex:0 0 auto;padding:9px 11px;font-size:11px}.os-nav button.active{background:#493b70}.os-topbar{height:52px;padding:0 14px}.os-workspace{padding:15px 12px 35px}.os-status{display:none}.os-workspace #pane>.card{padding:14px;border-radius:12px}.os-workspace #pane .hd{flex-wrap:wrap}.os-workspace #pane table{display:block;overflow-x:auto;white-space:nowrap}}
+
 </style></head><body><div id="toast"></div><div id="app"></div>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -120,11 +156,28 @@ ${!s?'<p class="c m"><a href="#" style="color:var(--p)" onclick="forgotPasswordS
 <p class="c m" style="margin-bottom:0">${s?'Have an account?':'New restaurant?'} <a href="#" style="color:var(--p)" onclick="auth('${s?'login':'signup'}');return false">${s?'Sign in':'Sign up'}</a></p></div>`}
 async function load(quiet){try{D=await api('/me/data');D.finance=await api('/me/finance');if(quiet)render()}catch(e){if(!quiet)toast(e.message)}}
 async function dash(){await load();render()}
-function render(){const tabs=[['dashboard','Overview'],['finance','Finances'],['details','Details'],['menu','Menu'],['orders','Orders'],['customers','Customers'],['staff','Team'],['share','QR & Link'],['settings','Settings']];
-app.innerHTML=`<div class="hd" style="justify-content:space-between"><div class="hd">${R.logo?`<img class="logo" src="${R.logo}">`:''}<div><h2>${esc(R.name)}</h2><div class="m">${esc(R.email)}</div></div></div><button class="g s" onclick="localStorage.removeItem('el_tok');T='';location.href='/owner'">Sign out</button></div>
-<div class="tabs">${tabs.map(([k,v])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';render()">${v}${k==='orders'?` (${D.orders.filter(o=>o.status!=='done').length})`:''}</button>`).join('')}</div><div id="pane"></div>`;
-$('#pane').innerHTML=({dashboard:pDashboard,finance:pFinance,details:pDetails,menu:pMenu,orders:pOrders,customers:pCust,staff:pStaff,share:pShare,settings:pSettings})[tab]()}
-function pDashboard(){
+function render(){
+const tabs=[['dashboard','Overview','◫'],['finance','Finances','▤'],['details','Details','⌂'],['menu','Menu','☷'],['orders','Orders','▣'],['customers','Customers','♙'],['staff','Team','♧'],['share','QR & Link','⌗'],['settings','Settings','⚙']];
+const active=tabs.find(x=>x[0]===tab)||tabs[0];
+app.innerHTML=`<div class="os-shell">
+<aside class="os-sidebar">
+ <div class="os-brand"><div class="os-brand-mark">E</div><div><strong>ELHAM</strong><small>RESTAURANT OS</small></div></div>
+ <div class="os-nav-label">WORKSPACE</div>
+ <nav class="os-nav">${tabs.map(([k,v,ico])=>`<button type="button" class="${tab===k?'active':''}" onclick="tab='${k}';render()"><span aria-hidden="true">${ico}</span><span>${v}</span>${k==='orders'?'<span class="os-count">'+D.orders.filter(o=>o.status!=='done').length+'</span>':''}</button>`).join('')}</nav>
+ <div class="os-sidebar-foot">POWERED BY ELHAM<br>Restaurant operations workspace</div>
+</aside>
+<section class="os-main">
+ <header class="os-topbar"><div class="os-crumb">Workspace <span aria-hidden="true">/</span> <strong>${active[1]}</strong></div><div class="os-top-right"><span class="os-status">● Workspace active</span><button class="os-signout" onclick="localStorage.removeItem('el_tok');T='';location.href='/owner'">Sign out</button></div></header>
+ <main class="os-workspace">
+  <div class="hd" style="justify-content:space-between;align-items:center;margin-bottom:18px">
+   <div class="hd" style="align-items:center">${R.logo?`<img class="logo" src="${R.logo}">`:''}<div><div class="m" style="letter-spacing:.12em;text-transform:uppercase;font-size:9px">RESTAURANT WORKSPACE</div><h2 style="margin:2px 0">${esc(R.name)}</h2><div class="m">${esc(R.email)}</div></div></div>
+  </div>
+  <div id="pane"></div>
+ </main>
+</section>
+</div>`;
+$('#pane').innerHTML=({dashboard:pDashboard,finance:pFinance,details:pDetails,menu:pMenu,orders:pOrders,customers:pCust,staff:pStaff,share:pShare,settings:pSettings})[tab]();
+}function pDashboard(){
 const orders=D.orders||[],now=new Date(),todayStart=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime(),weekStart=todayStart-6*864e5;
 const today=orders.filter(o=>o.created>=todayStart),pending=orders.filter(o=>o.status==='new'||o.status==='preparing');
 const revenue=today.reduce((s,o)=>s+(Number(o.total)||0),0),avg=today.length?revenue/today.length:0;
