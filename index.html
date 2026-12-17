@@ -256,6 +256,41 @@ body.cust .el-guest-premium{min-height:100vh;background:#f4f1e9;color:#252a25;pa
  .el-order-bar{width:100%!important;padding-left:10px!important;padding-right:10px!important}
 }
 
+
+/* ELHAM unified warm-luxury design system */
+:root{--bg:#100907;--card:#211510;--line:#493126;--chip:#2b1c15;--in:#0c0705;--glow:#4a2415;--p:#f2b45f;--p2:#df5038;--bt:#fffaf4;--t:#f7f0e9;--m:#b9a89b;--ok:#6fbf86;--bad:#e87968}
+body.founder-theme{--bg:#100907;--card:#211510;--line:#493126;--chip:#2b1c15;--in:#0c0705;--glow:#4a2415;--p:#f2b45f;--p2:#df5038;--bt:#fffaf4;--t:#f7f0e9;--m:#b9a89b}
+body.cust{background:var(--bg)!important;color:var(--t)!important}
+body.cust .el-guest-premium{background:var(--bg)!important;color:var(--t)!important}
+.el-guest-header,.el-guest-footer{border-color:var(--line)!important}
+.el-guest-brand small,.el-menu-intro p,.el-menu-empty,.el-count{color:var(--m)!important}
+.el-guest-monogram{background:var(--card)!important;color:var(--p)!important;border:1px solid var(--line)}
+.el-table-label,.el-reward-link{color:var(--p)!important}
+.el-guest-hero{background:linear-gradient(125deg,#211510,#4a2415)!important}
+.el-hero-shade{background:linear-gradient(90deg,rgba(12,7,5,.91),rgba(16,9,7,.55) 58%,rgba(16,9,7,.12))!important}
+.el-eyebrow{color:var(--p)!important}
+.el-menu-nav{border-color:var(--line)!important}
+.el-menu-chip{border-color:var(--line)!important;background:var(--chip)!important;color:var(--m)!important}
+.el-menu-chip.active{background:var(--p)!important;border-color:var(--p)!important;color:#211510!important}
+.el-dish-grid .guest-dish-row{background:var(--card)!important;border-color:var(--line)!important}
+.el-dish-grid .guest-dish-placeholder{background:var(--chip)!important;color:var(--m)!important}
+.el-dish-grid .guest-dish-copy>b{color:var(--t)!important}
+.el-dish-grid .guest-dish-copy .m{color:var(--m)!important}
+.el-dish-grid .guest-dish-copy strong{color:var(--p)!important}
+.el-dish-grid .guest-dish-row .add,.el-chat-fab,.el-play-fab{background:linear-gradient(110deg,var(--p),var(--p2))!important;color:#1b100c!important;border:0!important}
+.el-order-bar{background:linear-gradient(transparent,var(--bg) 30%)!important}
+.el-order-bar .cart{background:var(--card)!important;color:var(--t)!important;border-color:var(--line)!important}
+.el-order-bar .cart button:not(.g){background:linear-gradient(110deg,var(--p),var(--p2))!important;color:#1b100c!important}
+.el-order-bar .cart button.g{background:var(--chip)!important;color:var(--t)!important;border-color:var(--line)!important}
+#guest-chat-panel,.guest-play-panel{background:var(--card)!important;color:var(--t)!important;border-color:var(--line)!important}
+#guest-chat-panel .guest-chat,#guest-chat-panel .el-chat-heading b{color:var(--t)!important}
+#guest-chat-panel input,.guest-play-panel input,.guest-play-panel select{background:var(--in)!important;color:var(--t)!important;border-color:var(--line)!important}
+.guest-play-options button,.guest-play-answer{background:var(--chip)!important;color:var(--t)!important;border-color:var(--line)!important}
+.guest-play-code{background:var(--in)!important;color:var(--p)!important}
+.guest-play-score{border-color:var(--line)!important}
+.guest-loading span{background:var(--p)!important;box-shadow:0 0 0 5px color-mix(in srgb,var(--p) 16%,transparent)!important}
+@media(max-width:640px){.el-guest-header{background:var(--bg)!important}.el-guest-main{padding-left:17px!important;padding-right:17px!important}.el-guest-hero{border-radius:16px!important}}
+
 </style></head><body><div id="toast"></div><div id="app"></div>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -559,7 +594,7 @@ let r,cust,cart={},msgs=[],S,referralCode='',activeMenuCategory=null,customerCat
 async function customer(slug){S=slug;try{r=await api('/r/'+slug)}catch{localStorage.removeItem('el_lock');app.innerHTML='<p class="c" style="margin-top:80px">This restaurant link is not valid.</p>';return}
 document.title=r.name;applyTheme(r);setBg(r.logo);tableToken=(new URLSearchParams(location.search).get('table')||'').trim();tableName='';tableSessionId='';if(tableToken){try{const ts=await api('/r/'+slug+'/table?token='+encodeURIComponent(tableToken));tableName=ts.table.name;tableSessionId=ts.sessionId}catch(e){app.innerHTML='<div class="card c" style="margin-top:40px"><h2>Table QR unavailable</h2><p class="m">'+esc(e.message)+'</p><p>Please ask a staff member for assistance.</p></div>';return}}cust=JSON.parse(localStorage['el_c_'+slug]||'null');referralCode=(new URLSearchParams(location.search).get('ref')||'').trim().toUpperCase();if(cust&&cust.code===referralCode)referralCode='';
 app.innerHTML=`<div class="guest-welcome"><div class="guest-welcome-brand">${r.logo?`<img src="${esc(r.logo)}" alt="">`:'<span class="guest-brand-mark">E</span>'}<div class="guest-kicker">WELCOME TO</div><h1>${esc(r.name)}</h1><p>${esc(r.tagline||'A great meal is waiting for you.')}</p>${r.hours?`<div class="guest-hours">${esc(r.hours)}</div>`:''}<div class="guest-loading"><span></span> Preparing your menu…</div></div><div class="guest-welcome-foot">A DIGITAL DINING EXPERIENCE · POWERED BY ELHAM</div></div>`;
-pendingReceipt=JSON.parse(localStorage['el_receipt_'+slug]||'null');setTimeout(()=>pendingReceipt?showReceipt():cust?menu():offer(),900)}
+pendingReceipt=JSON.parse(localStorage['el_receipt_'+slug]||'null');setTimeout(()=>pendingReceipt?showReceipt():menu(),900)}
 function offer(){app.innerHTML+=`<div class="modal"><div class="card c"><div style="font-size:40px">🎁</div><div class="m">A GIFT BEFORE YOU ORDER</div><h2>Would you like a<br><span style="font-size:28px">${esc(r.offer.toUpperCase())}?</span></h2><button class="w" onclick="claimForm()">Yes, claim it</button><p><a href="#" class="m" onclick="menu();return false">No thanks, show the menu</a></p></div></div>`}
 function claimForm(){app.innerHTML=`<div class="card" style="margin-top:40px"><h2>Claim your reward</h2><div class="m">Tell us a little about you.</div><br><label>Name</label><input id="c_n" autocomplete="name"><label>Phone</label><input id="c_p" type="tel" autocomplete="tel"><label>Email</label><input id="c_e" type="email" autocomplete="email"><label>Birthday</label><input id="c_b" placeholder="e.g. June 14">
 <button class="w" onclick="run(async()=>{cust=await api('/r/'+S+'/claim','POST',{name:V('c_n'),phone:V('c_p'),email:V('c_e'),birthday:V('c_b')});localStorage['el_c_'+S]=JSON.stringify(cust);reward()})">Get my reward</button></div>`}
@@ -574,7 +609,7 @@ function menu(){
  const categoryNav=[{key:'all',label:'All dishes'},...customerCategories].map(cat=>`<button class="el-menu-chip ${(cat.key==='all'&&!selected)||(selected&&selected.key===cat.key)?'active':''}" onclick="browseCategory(${cat.key==='all'?-1:customerCategories.findIndex(x=>x.key===cat.key)})">${esc(cat.label)}</button>`).join('');
  const groups=(selected?[selected]:customerCategories).map(cat=>{const items=categoryItems(cat);return items.length?`<section class="el-menu-section"><div class="el-menu-section-head"><div><span class="el-eyebrow">FROM OUR KITCHEN</span><h2>${esc(cat.label)}</h2></div><span class="el-count">${items.length} ${items.length===1?'dish':'dishes'}</span></div><div class="el-dish-grid">${items.map(x=>row(x.item,x.index)).join('')}</div></section>`:''}).join('');
  app.innerHTML=`<div class="el-guest-premium">
- <header class="el-guest-header"><div class="el-guest-brand">${r.logo?`<img src="${esc(r.logo)}" alt="">`:'<span class="el-guest-monogram">E</span>'}<div><b>${esc(r.name)}</b><small>${esc(r.tagline||'A place to enjoy good food.')}</small></div></div><div class="el-guest-header-right">${tableName?`<span class="el-table-label">TABLE ${esc(tableName)}</span>`:''}${cust?`<button class="el-reward-link" onclick="reward()">Rewards</button>`:''}</div></header>
+ <header class="el-guest-header"><div class="el-guest-brand">${r.logo?`<img src="${esc(r.logo)}" alt="">`:'<span class="el-guest-monogram">E</span>'}<div><b>${esc(r.name)}</b><small>${esc(r.tagline||'A place to enjoy good food.')}</small></div></div><div class="el-guest-header-right">${tableName?`<span class="el-table-label">TABLE ${esc(tableName)}</span>`:''}${r.offer?`<button class="el-reward-link" onclick="${cust?'reward()':'claimForm()'}">${cust?'Your rewards':'Special offer'}</button>`:''}${cust?`<button class="el-reward-link" onclick="reward()">Rewards</button>`:''}</div></header>
  <main class="el-guest-main">
   <section class="el-guest-hero">${heroItem?.img?`<img src="${esc(heroItem.img)}" alt="" loading="eager">`:''}<div class="el-hero-shade"></div><div class="el-hero-copy"><span class="el-eyebrow">WELCOME TO ${esc(r.name.toUpperCase())}</span><h1>Good food.<br>Good company.</h1><p>${esc(r.tagline||'Explore our menu and find something to love.')}</p><div class="el-hero-meta">${tableName?`<span>YOUR TABLE · ${esc(tableName)}</span>`:''}${r.hours?`<span>${esc(r.hours)}</span>`:''}</div></div></section>
   <section class="el-menu-intro"><div><span class="el-eyebrow">MADE WITH CARE</span><h2>Explore the menu</h2><p>Take your time. Find your favourite.</p></div></section>
