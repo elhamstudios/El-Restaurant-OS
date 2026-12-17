@@ -3,7 +3,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),crypto=require(
 const PORT=process.env.PORT||3000,KEY=process.env.GROQ_API_KEY,MODEL=process.env.GROQ_MODEL||'llama-3.3-70b-versatile';
 const DIR=process.env.DATA_DIR||path.join(__dirname,'data');
 const F=path.join(DIR,'db.json');
-let db={restaurants:{},customers:[],orders:[],reviews:[],payments:[],passwordResets:[],deviceAccounts:{},staff:[],staffInvites:[],inventory:[],secret:crypto.randomBytes(32).toString('hex')};
+let db={restaurants:{},customers:[],orders:[],reviews:[],payments:[],passwordResets:[],deviceAccounts:{},staff:[],staffInvites:[],inventory:[],tables:[],tableSessions:[],games:[],secret:crypto.randomBytes(32).toString('hex')};
 let SECRET=process.env.SECRET||'';
 // Storage: Supabase (free, persistent) when SUPABASE_URL + SUPABASE_KEY are set, otherwise a local file.
 const SBU=(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_KEY,SB=SBU&&SBK;
@@ -41,7 +41,7 @@ const save=()=>{
 async function init(){
   if(SB){const r=await fetch(SBU+'/rest/v1/store?id=eq.1&select=data',{headers:SH});if(!r.ok)throw new Error('Supabase load failed '+r.status+' '+await r.text());const j=await r.json();if(j[0]&&j[0].data)db={...db,...j[0].data}}
   else try{db={...db,...JSON.parse(fs.readFileSync(F,'utf8'))}}catch{}
-  db.passwordResets=Array.isArray(db.passwordResets)?db.passwordResets:[];db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];db.expenses=Array.isArray(db.expenses)?db.expenses:[];db.departments=Array.isArray(db.departments)?db.departments:[];db.positions=Array.isArray(db.positions)?db.positions:[];db.tasks=Array.isArray(db.tasks)?db.tasks:[];db.attendance=Array.isArray(db.attendance)?db.attendance:[];db.performanceReviews=Array.isArray(db.performanceReviews)?db.performanceReviews:[];db.messages=Array.isArray(db.messages)?db.messages:[];db.inventory=Array.isArray(db.inventory)?db.inventory:[];
+  db.passwordResets=Array.isArray(db.passwordResets)?db.passwordResets:[];db.staff=Array.isArray(db.staff)?db.staff:[];db.staffInvites=Array.isArray(db.staffInvites)?db.staffInvites:[];db.payments=Array.isArray(db.payments)?db.payments:[];db.expenses=Array.isArray(db.expenses)?db.expenses:[];db.departments=Array.isArray(db.departments)?db.departments:[];db.positions=Array.isArray(db.positions)?db.positions:[];db.tasks=Array.isArray(db.tasks)?db.tasks:[];db.attendance=Array.isArray(db.attendance)?db.attendance:[];db.performanceReviews=Array.isArray(db.performanceReviews)?db.performanceReviews:[];db.messages=Array.isArray(db.messages)?db.messages:[];db.inventory=Array.isArray(db.inventory)?db.inventory:[];db.tables=Array.isArray(db.tables)?db.tables:[];db.tableSessions=Array.isArray(db.tableSessions)?db.tableSessions:[];db.games=Array.isArray(db.games)?db.games:[];
   SECRET=SECRET||db.secret;await save();
 }
 const id=()=>crypto.randomBytes(6).toString('hex');
@@ -496,6 +496,30 @@ const server=http.createServer(async(req,res)=>{
       const a=actor();if(a.isOwner)throw Object.assign(new Error('This is a staff-only page'),{code:403});
       return out(res,200,{staff:{id:a.staff.id,name:a.staff.name,email:a.staff.email,role:a.role,positionId:a.staff.positionId||'',departmentId:a.staff.departmentId||'',permissions:db.positions.find(p=>p.id===a.staff.positionId&&p.rid===a.r.id)?.permissions||a.staff.permissions||{}},restaurant:{name:a.r.name,logo:a.r.logo,currency:a.r.currency||'$'}});
     }
+    if(p==='/api/team/tables'&&req.method==='GET'){
+      const a=actor();if(a.isOwner)throw Object.assign(new Error('Use the owner table workspace'),{code:403});
+      if(!teamCanOrders(a)&&!orgCan(a,'viewTables'))throw Object.assign(new Error('Your position does not have table visibility'),{code:403});
+      const tables=db.tables.filter(t=>t.rid===a.r.id&&t.active!==false).map(t=>{
+        const session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===a.r.id&&x.tableId===t.id&&x.active);
+        const orders=session?db.orders.filter(o=>o.rid===a.r.id&&o.tableSessionId===session.id):[];
+        const open=orders.some(o=>o.status!=='done');
+        const status=t.manualStatus==='cleaning'&&!session?'cleaning':!session?'available':open?(orders.some(o=>o.status==='preparing')?'preparing':'order_in_progress'):orders.length?'awaiting_payment':'occupied';
+        return {id:t.id,name:t.name,status,orderCount:orders.length,openedAt:session?.openedAt||null};
+      });
+      return out(res,200,{tables});
+    }
+    if(p==='/api/team/tables'&&req.method==='GET'){
+      const a=actor();if(a.isOwner)throw Object.assign(new Error('Use the owner table workspace'),{code:403});
+      if(!teamCanOrders(a)&&!orgCan(a,'viewTables'))throw Object.assign(new Error('Your position does not have table visibility'),{code:403});
+      const tables=db.tables.filter(t=>t.rid===a.r.id&&t.active!==false).map(t=>{
+        const session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===a.r.id&&x.tableId===t.id&&x.active);
+        const orders=session?db.orders.filter(o=>o.rid===a.r.id&&o.tableSessionId===session.id):[];
+        const open=orders.some(o=>o.status!=='done');
+        const status=t.manualStatus==='cleaning'&&!session?'cleaning':!session?'available':open?(orders.some(o=>o.status==='preparing')?'preparing':'order_in_progress'):orders.length?'awaiting_payment':'occupied';
+        return {id:t.id,name:t.name,status,orderCount:orders.length,openedAt:session?.openedAt||null};
+      });
+      return out(res,200,{tables});
+    }
     if(p==='/api/team/data'&&req.method==='GET'){
       const a=actor();if(a.isOwner)throw Object.assign(new Error('This is a staff-only page'),{code:403});
       if(!teamCanOrders(a)&&!teamCanKitchen(a))throw Object.assign(new Error('Your position does not have order access'),{code:403});
@@ -582,6 +606,54 @@ const server=http.createServer(async(req,res)=>{
       if(index<0)throw Object.assign(new Error('Expense record not found'),{code:404});
       db.expenses.splice(index,1);await save();return out(res,200,{ok:true});
     }
+    if(p==='/api/me/tables'&&req.method==='GET'){
+      const r=ownerOnly(),tables=db.tables.filter(t=>t.rid===r.id&&t.active!==false).map(t=>{
+        const session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.tableId===t.id&&x.active);
+        const orders=session?db.orders.filter(o=>o.rid===r.id&&o.tableSessionId===session.id):[];
+        const hasOpenOrders=orders.some(o=>o.status!=='done');
+        const status=t.manualStatus==='cleaning'&&!session?'cleaning':!session?'available':hasOpenOrders?(orders.some(o=>o.status==='preparing')?'preparing':'order_in_progress'):orders.length?'awaiting_payment':'occupied';
+        return {...t,activeSessionId:undefined,status,session:session?{id:session.id,openedAt:session.openedAt}:null,orderCount:orders.length};
+      });
+      return out(res,200,{tables});
+    }
+    if(p==='/api/me/tables'&&req.method==='POST'){
+      const r=ownerOnly(),name=str(b.name,40);
+      if(!name)throw new Error('Enter a table name');
+      if(db.tables.filter(t=>t.rid===r.id&&t.active!==false).length>=100)throw new Error('A restaurant can have up to 100 active tables');
+      if(db.tables.some(t=>t.rid===r.id&&t.active!==false&&t.name.toLowerCase()===name.toLowerCase()))throw new Error('A table with that name already exists');
+      const table={id:id(),rid:r.id,name,token:crypto.randomBytes(24).toString('hex'),active:true,manualStatus:'available',activeSessionId:null,created:Date.now()};
+      db.tables.push(table);await save();return out(res,201,{ok:true,table:{id:table.id,name:table.name,status:'available'}});
+    }
+    if(p==='/api/me/table/update'&&req.method==='POST'){
+      const r=ownerOnly(),t=db.tables.find(x=>x.id===str(b.id,40)&&x.rid===r.id&&x.active!==false);
+      if(!t)throw Object.assign(new Error('Table not found'),{code:404});
+      const name=str(b.name,40);if(!name)throw new Error('Enter a table name');
+      if(db.tables.some(x=>x.rid===r.id&&x.id!==t.id&&x.active!==false&&x.name.toLowerCase()===name.toLowerCase()))throw new Error('A table with that name already exists');
+      t.name=name;await save();return out(res,200,{ok:true});
+    }
+    if(p==='/api/me/table/deactivate'&&req.method==='POST'){
+      const r=ownerOnly(),t=db.tables.find(x=>x.id===str(b.id,40)&&x.rid===r.id&&x.active!==false);
+      if(!t)throw Object.assign(new Error('Table not found'),{code:404});
+      if(t.activeSessionId&&db.tableSessions.some(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.active))throw Object.assign(new Error('Close the active table session before deactivating this table'),{code:409});
+      t.active=false;t.token=null;await save();return out(res,200,{ok:true});
+    }
+    if(p==='/api/me/table/close'&&req.method==='POST'){
+      const r=ownerOnly(),t=db.tables.find(x=>x.id===str(b.id,40)&&x.rid===r.id&&x.active!==false);
+      if(!t)throw Object.assign(new Error('Table not found'),{code:404});
+      const session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.tableId===t.id&&x.active);
+      if(!session)throw Object.assign(new Error('This table has no active session'),{code:409});
+      const sessionOrders=db.orders.filter(o=>o.rid===r.id&&o.tableSessionId===session.id),openOrders=sessionOrders.filter(o=>o.status!=='done');
+      if(openOrders.length)throw Object.assign(new Error('Complete all active orders before closing this table'),{code:409});
+      if(sessionOrders.length&&b.paymentConfirmed!==true)throw Object.assign(new Error('Confirm payment before closing this table'),{code:409});
+      session.active=false;session.closedAt=Date.now();t.activeSessionId=null;t.manualStatus='cleaning';await save();return out(res,200,{ok:true,status:'cleaning'});
+    }
+    if(p==='/api/me/table/status'&&req.method==='POST'){
+      const r=ownerOnly(),t=db.tables.find(x=>x.id===str(b.id,40)&&x.rid===r.id&&x.active!==false),status=str(b.status,20);
+      if(!t)throw Object.assign(new Error('Table not found'),{code:404});
+      if(!['available','cleaning'].includes(status))throw new Error('Choose Available or Cleaning');
+      if(t.activeSessionId&&db.tableSessions.some(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.active)&&status==='available')throw Object.assign(new Error('Close the active session before marking available'),{code:409});
+      t.manualStatus=status;await save();return out(res,200,{ok:true,status});
+    }
     if(p==='/api/me/data'){const r=auth();return out(res,200,{customers:db.customers.filter(c=>c.rid===r.id).reverse(),orders:db.orders.filter(o=>o.rid===r.id).reverse().slice(0,200),reviews:db.reviews.filter(x=>x.rid===r.id).reverse()})}
     if(p==='/api/me/redeem'&&req.method==='POST'){const r=auth();const c=db.customers.find(c=>c.rid===r.id&&c.code===str(b.code).toUpperCase());
       if(!c)throw new Error('Code not found');if(c.redeemed)throw new Error('Already redeemed');if(c.expires<Date.now())throw new Error('Code expired');
@@ -602,6 +674,79 @@ const server=http.createServer(async(req,res)=>{
           c={id:id(),rid:r.id,name,phone,email,birthday:str(b.birthday,20),code,points:0,redeemed:false,created:Date.now(),expires:Date.now()+(r.validDays||14)*864e5};db.customers.push(c);await save()}
         return out(res,200,{code:c.code,name:c.name,expires:c.expires,redeemed:c.redeemed,points:c.points});
       }
+      if(act==='table'&&req.method==='GET'){
+        const token=str(u.searchParams.get('token'),100);
+        if(!/^[a-f0-9]{48}$/i.test(token))throw Object.assign(new Error('This table QR code is invalid'),{code:404});
+        const t=db.tables.find(x=>x.rid===r.id&&x.token===token&&x.active!==false);
+        if(!t)throw Object.assign(new Error('This table QR code is no longer active'),{code:404});
+        if(t.manualStatus==='cleaning'&&!t.activeSessionId)throw Object.assign(new Error('This table is being prepared. Please ask a staff member for help.'),{code:409});
+        let session=db.tableSessions.find(x=>x.id===t.activeSessionId&&x.rid===r.id&&x.tableId===t.id&&x.active);
+        if(!session){session={id:id(),rid:r.id,tableId:t.id,active:true,openedAt:Date.now(),closedAt:null};db.tableSessions.push(session);t.activeSessionId=session.id;t.manualStatus='available';await save()}
+        return out(res,200,{ok:true,table:{name:t.name},sessionId:session.id});
+      }
+      if(act==='game'&&req.method==='POST'){
+        if(limited(ip,40))throw Object.assign(new Error('Please slow down'),{code:429});
+        const action=str(b.action,24),playerName=str(b.name,24)||'Guest',code=str(b.code,8).toUpperCase();
+        const questions=[
+          {q:'Which planet is known as the Red Planet?',a:['Venus','Mars','Jupiter','Mercury'],correct:1},
+          {q:'How many sides does a hexagon have?',a:['Five','Six','Seven','Eight'],correct:1},
+          {q:'Which ingredient is traditionally used to make guacamole?',a:['Avocado','Cucumber','Peas','Spinach'],correct:0},
+          {q:'What is the largest ocean on Earth?',a:['Atlantic','Indian','Arctic','Pacific'],correct:3},
+          {q:'Which animal is the tallest?',a:['Elephant','Giraffe','Ostrich','Camel'],correct:1},
+          {q:'How many minutes are in two hours?',a:['90','100','120','140'],correct:2},
+          {q:'Which instrument has keys, pedals and strings?',a:['Guitar','Piano','Violin','Flute'],correct:1},
+          {q:'What is the capital city of Japan?',a:['Seoul','Beijing','Tokyo','Bangkok'],correct:2}
+        ];
+        const publicState=(g,player)=>({id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'||g.status==='reveal'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,questionEndsAt:g.questionEndsAt,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal'});
+        if(action==='create'){
+          const scope=b.scope==='table'?'table':'restaurant',tableSessionId=str(b.tableSessionId,40);
+          let tableName='';
+          if(scope==='table'){const session=db.tableSessions.find(x=>x.id===tableSessionId&&x.rid===r.id&&x.active);if(!session)throw Object.assign(new Error('Scan your table QR code before starting a table game'),{code:409});const t=db.tables.find(x=>x.id===session.tableId&&x.rid===r.id);if(!t)throw new Error('Table not found');tableName=t.name}
+          const g={id:id(),rid:r.id,code:crypto.randomBytes(3).toString('hex').toUpperCase(),scope,tableSessionId,tableName,hostId:'',status:'lobby',round:0,questions:questions.slice(0,5).sort(()=>Math.random()-.5),players:[],created:Date.now(),questionEndsAt:null};
+          const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[]};g.hostId=player.id;g.players.push(player);db.games.push(g);db.games=db.games.filter(x=>Date.now()-x.created<4*3600e3);await save();return out(res,201,{game:publicState(g,player),playerToken:player.token});
+        }
+        if(action==='join-restaurant'||action==='join-table'){
+          const scope=action==='join-table'?'table':'restaurant',tableSessionId=str(b.tableSessionId,40);
+          if(scope==='table'&&!db.tableSessions.some(x=>x.id===tableSessionId&&x.rid===r.id&&x.active))throw Object.assign(new Error('Scan your table QR code first'),{code:409});
+          let g=db.games.filter(x=>x.rid===r.id&&x.scope===scope&&x.status==='lobby'&&x.players.length<50&&Date.now()-x.created<20*60e3&&(scope!=='table'||x.tableSessionId===tableSessionId)).sort((x,y)=>y.created-x.created)[0];
+          if(!g){let tableName='';if(scope==='table'){const session=db.tableSessions.find(x=>x.id===tableSessionId&&x.rid===r.id),t=db.tables.find(x=>x.id===session.tableId&&x.rid===r.id);tableName=t?.name||''}
+            g={id:id(),rid:r.id,code:crypto.randomBytes(3).toString('hex').toUpperCase(),scope,tableSessionId,tableName,hostId:'',status:'lobby',round:0,questions:questions.slice(0,5).sort(()=>Math.random()-.5),players:[],created:Date.now(),questionEndsAt:null};db.games.push(g)}
+          if(g.players.length>=50)throw new Error('This game is full');
+          const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[]};if(!g.hostId)g.hostId=player.id;g.players.push(player);await save();return out(res,200,{game:publicState(g,player),playerToken:player.token});
+        }
+        const g=db.games.find(x=>x.rid===r.id&&x.code===code&&Date.now()-x.created<4*3600e3);if(!g)throw Object.assign(new Error('Game not found. Check the code.'),{code:404});
+        if(action==='join'){
+          if(g.status!=='lobby')throw Object.assign(new Error('This game has already started'),{code:409});
+          if(g.scope==='table'&&str(b.tableSessionId,40)!==g.tableSessionId)throw Object.assign(new Error('This is a different table game'),{code:403});
+          if(g.players.length>=12)throw new Error('This game is full');
+          const player={id:id(),name:playerName,token:crypto.randomBytes(24).toString('hex'),score:0,answers:[]};g.players.push(player);await save();return out(res,200,{game:publicState(g,player),playerToken:player.token});
+        }
+        const playerToken=str(b.playerToken,100),player=g.players.find(x=>x.token===playerToken);if(!player)throw Object.assign(new Error('Game session expired'),{code:401});
+        if(action==='start'){
+          if(g.hostId!==player.id)throw Object.assign(new Error('Only the host can start this game'),{code:403});
+          if(g.players.length<2)throw Object.assign(new Error('At least two guests are needed'),{code:409});
+          g.status='playing';g.round=0;g.questionEndsAt=Date.now()+25000;await save();
+        }else if(action==='answer'){
+          if(g.status!=='playing')throw new Error('This game is not accepting answers');
+          const choice=Number(b.choice),q=g.questions[g.round];if(!Number.isInteger(choice)||choice<0||choice>=q.a.length)throw new Error('Choose an answer');
+          if(player.answers.includes(g.round))throw new Error('You already answered this question');
+          player.answers.push(g.round);if(choice===q.correct)player.score+=100;
+          if(g.players.every(x=>x.answers.includes(g.round))||Date.now()>=g.questionEndsAt){g.status='reveal';g.revealCorrect=q.correct;g.revealAt=Date.now()+3500;await save()}
+        }else if(action==='next'){
+          if(g.hostId!==player.id||g.status!=='reveal')throw Object.assign(new Error('Only the host can continue'),{code:403});
+          if(g.round+1>=g.questions.length){g.status='finished'}else{g.round++;g.status='playing';g.questionEndsAt=Date.now()+25000}await save();
+        }
+        const state=publicState(g,player);if(g.status==='reveal'||g.status==='finished')state.correctAnswer=g.questions[g.round]?.correct;
+        return out(res,200,{game:state});
+      }
+      if(act==='game'&&req.method==='GET'){
+        const code=str(u.searchParams.get('code'),8).toUpperCase(),token=str(u.searchParams.get('token'),100),g=db.games.find(x=>x.rid===r.id&&x.code===code);
+        const player=g&&g.players.find(x=>x.token===token);if(!g||!player)throw Object.assign(new Error('Game session expired'),{code:401});
+        if(g.status==='playing'&&Date.now()>=g.questionEndsAt){g.status='reveal';g.revealCorrect=g.questions[g.round].correct;g.revealAt=Date.now()+3500;await save()}
+        if(g.status==='reveal'&&Date.now()>=g.revealAt){if(g.round+1>=g.questions.length)g.status='finished';else{g.round++;g.status='playing';g.questionEndsAt=Date.now()+25000}await save()}
+        const state={id:g.id,code:g.code,title:r.name+' Play',scope:g.scope,tableName:g.tableName||'',status:g.status,players:g.players.map(x=>({id:x.id,name:x.name,score:x.score,answered:x.answers.includes(g.round)})),round:g.round,totalRounds:g.questions.length,question:g.status==='playing'||g.status==='reveal'?{q:g.questions[g.round]?.q,options:g.questions[g.round]?.a}:null,leaderboard:g.players.slice().sort((x,y)=>y.score-x.score).map(x=>({name:x.name,score:x.score})),you:player.id,canStart:g.hostId===player.id&&g.status==='lobby',canNext:g.hostId===player.id&&g.status==='reveal',correctAnswer:g.status==='reveal'||g.status==='finished'?g.questions[g.round]?.correct:undefined};
+        return out(res,200,{game:state});
+      }
       if(act==='chat'){if(limited(ip,30))throw Object.assign(new Error('Slow down a little'),{code:429});return out(res,200,await chat(r,b.messages))}
       if(act==='order'){
         if(r.ordersOpen===false)throw new Error('Sorry, we are not taking orders right now');
@@ -615,8 +760,9 @@ const server=http.createServer(async(req,res)=>{
         const itemsTotal=+items.reduce((sum,i)=>sum+i.price*i.qty,0).toFixed(2),orderId=id();
         let appliedReferralReward=null,discount=0;
         if(c&&Array.isArray(c.referralRewards)){const reward=c.referralRewards.find(x=>!x.redeemedAt&&!x.reservedOrderId&&Number(x.value)>0);if(reward){discount=reward.type==='percent'?+(itemsTotal*Math.min(100,Number(reward.value))/100).toFixed(2):Math.min(itemsTotal,Number(reward.value));discount=+Math.max(0,discount).toFixed(2);if(discount>0){reward.reservedOrderId=orderId;appliedReferralReward={type:reward.type,value:reward.value,discount};}}}
+        let orderTable=str(b.table,20),tableId=null,tableSessionId=null;const tableToken=str(b.tableToken,100);if(tableToken){const table=db.tables.find(x=>x.rid===r.id&&x.token===tableToken&&x.active!==false),session=table&&db.tableSessions.find(x=>x.id===table.activeSessionId&&x.rid===r.id&&x.tableId===table.id&&x.active);if(!table||!session)throw Object.assign(new Error('Scan the table QR code again to start your table session'),{code:409});orderTable=table.name;tableId=table.id;tableSessionId=session.id;}
         const receiptToken=crypto.randomBytes(32).toString('hex');
-        const o={id:orderId,rid:r.id,customer:c?c.name:'Guest',phone:buyerPhone||'',code:c?c.code:'',table:str(b.table,20),note:str(b.note,200),items,subtotal:itemsTotal,discount,total:+(itemsTotal-discount).toFixed(2),appliedReferralReward,status:'new',created:Date.now(),receiptTokenHash:crypto.createHash('sha256').update(receiptToken).digest('hex'),customerConfirmedAt:null,referralReferrerId:referralCode?referrer.id:null,referralCode:referralCode||'',referralRewardSnapshot:referralCode?{type:r.referralReward.type==='percent'?'percent':'fixed',value:Number(r.referralReward.value)}:null,referralRewardIssued:false};
+        const o={id:orderId,rid:r.id,customer:c?c.name:'Guest',phone:buyerPhone||'',code:c?c.code:'',table:orderTable,tableId,tableSessionId,note:str(b.note,200),items,subtotal:itemsTotal,discount,total:+(itemsTotal-discount).toFixed(2),appliedReferralReward,status:'new',created:Date.now(),receiptTokenHash:crypto.createHash('sha256').update(receiptToken).digest('hex'),customerConfirmedAt:null,referralReferrerId:referralCode?referrer.id:null,referralCode:referralCode||'',referralRewardSnapshot:referralCode?{type:r.referralReward.type==='percent'?'percent':'fixed',value:Number(r.referralReward.value)}:null,referralRewardIssued:false};
         db.orders.push(o);if(c)c.points+=50;await save();return out(res,200,{ok:true,id:o.id,receiptToken,total:o.total,subtotal:o.subtotal,discount:o.discount,appliedReferralReward,points:c?c.points:0});
       }
       if(act==='track'&&req.method==='GET'){
